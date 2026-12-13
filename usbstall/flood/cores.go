@@ -8,4 +8,7 @@ import "machine"
 // so every receive handoff between the interrupt and the reader crosses cores.
 func pinReader() { machine.AssignCore(1) }
 
+// pinWriter spreads the writers over both cores so they call Write at the same time.
+func pinWriter(id int) { machine.AssignCore(id % 2) }
+
 func currentCore() int { return machine.CurrentCore() }
