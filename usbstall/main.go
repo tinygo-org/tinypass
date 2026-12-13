@@ -43,6 +43,7 @@ var scenarios = []struct {
 	{"rxflood", rxFlood},
 	{"boundary", boundary},
 	{"echo", echo},
+	{"bridge", bridge},
 	{"writers", writers},
 	{"throughput", throughput},
 	{"touch", touch},
@@ -121,6 +122,18 @@ func quiet(p serial.Port) bool {
 
 func unquiet(p serial.Port) {
 	p.Write([]byte{'U'})
+}
+
+// writeAll retries short writes. A write blocked by the device can return
+// early when a signal arrives.
+func writeAll(p serial.Port, b []byte) {
+	for len(b) > 0 {
+		n, err := p.Write(b)
+		if err != nil {
+			return
+		}
+		b = b[n:]
+	}
 }
 
 func le32(n int) []byte {
@@ -379,6 +392,56 @@ func echo() {
 		first++
 	}
 	result("echo-integrity", bytes.Equal(all, data), fmt.Sprintf("got=%d want=%d first difference=%d", len(all), total, first))
+}
+
+// bridge sends data to the device in large writes, as esptool does, and the
+// device copies it to its UART. The host writes faster than the UART sends, so
+// the device must hold off the host instead of dropping data.
+func bridge() {
+	dut := open(*dutName, 115200)
+	defer dut.Close()
+	if !quiet(dut) {
+		result("bridge", false, "no answer from the device")
+		return
+	}
+	defer unquiet(dut)
+	const total = 32 * 1024
+	rng := rand.New(rand.NewSource(4))
+	data := make([]byte, total)
+	for _, n := range []int{64, 1024, 16384} {
+		rng.Read(data)
+		dut.Write(append([]byte{'X'}, le32(total)...))
+		if _, _, ok := readLine(dut, "forward ready", 5*time.Second); !ok {
+			result(fmt.Sprintf("bridge-%d", n), false, "no answer from the device")
+			return
+		}
+		// Let liveness bytes sent before the command reach the peer port.
+		time.Sleep(100 * time.Millisecond)
+		peer.ResetInputBuffer()
+		got := make(chan []byte)
+		go func() {
+			var all []byte
+			buf := make([]byte, 65536)
+			end := time.Now().Add(15 * time.Second)
+			for len(all) < total && time.Now().Before(end) {
+				k, _ := peer.Read(buf)
+				all = append(all, buf[:k]...)
+			}
+			got <- all
+		}()
+		for off := 0; off < total; off += n {
+			writeAll(dut, data[off:min(off+n, total)])
+		}
+		_, line, _ := readLine(dut, "forwarded", 20*time.Second)
+		// Liveness bytes resume after the payload, so ignore what follows it.
+		all := <-got
+		all = all[:min(len(all), total)]
+		first := 0
+		for first < len(all) && all[first] == data[first] {
+			first++
+		}
+		result(fmt.Sprintf("bridge-%d", n), bytes.Equal(all, data), fmt.Sprintf("got=%d want=%d first difference=%d device=%q", len(all), total, first, line))
+	}
 }
 
 // writers has three goroutines on the device write at once. Every byte must
