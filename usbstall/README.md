@@ -38,7 +38,7 @@ where that is not wired to the header, such as the Arduino Uno R4 WiFi, add a
    On a multicore board such as the RP2040 or RP2350, also build it with
    `-scheduler=cores`. The main loop then runs on core 1 while the USB
    interrupt stays on core 0, so every receive handoff crosses cores. Run
-   `stream` in both builds.
+   `stream` and `writers` in both builds.
 
    ```
    tinygo flash -target pico -scheduler=cores -port <dut-port> ./usbstall/flood
@@ -90,7 +90,7 @@ done
 | `echo` | Send 256 KiB in writes of random sizes while reading the echo at the same time. The echo must match. |
 | `stream` | Send a checked byte sequence for `-streamfor` (default 1 minute) in writes of 1 to 4096 bytes. The DUT drains it with a `Buffered` and `ReadByte` loop at a varying pace, so its receive buffer fills and empties many times. The DUT must keep reading and every byte must arrive in order. With `-scheduler=cores` this stresses the handoff between the USB interrupt on core 0 and the reader on core 1. The detail shows the rate, which compares the two schedulers. |
 | `bridge` | Send 32 KiB in writes of 64, 1024 and 16384 bytes, as esptool does. The DUT copies each byte to its UART and the host reads it back from the peer port. Every byte must arrive in order. The host writes faster than the UART sends, so the DUT must make the host wait instead of dropping data. |
-| `writers` | Three goroutines on the DUT write at once. Every byte must arrive. Lines may interleave. |
+| `writers` | Three goroutines on the DUT write at once. Every byte must arrive. Lines may interleave. Build `flood` with `-scheduler=cores` on a multicore board to put the writers on both cores. |
 | `throughput` | Measure bytes per second from the DUT. It fails only below `-minrate`. |
 | `touch` | After the stall the host opens the port at 1200 baud and closes it. The DUT serial port must disappear, which means it entered its bootloader. This leaves the DUT in its bootloader. |
 

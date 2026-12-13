@@ -33,8 +33,9 @@ var usb = machine.Serial
 
 func writers() {
 	done := make(chan struct{})
-	for _, c := range []byte("ABC") {
+	for id, c := range []byte("ABC") {
 		go func() {
+			pinWriter(id)
 			line := make([]byte, 41)
 			for i := range line {
 				line[i] = c
