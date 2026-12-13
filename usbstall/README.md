@@ -54,6 +54,20 @@ with `-scenario <name>`. The default `all` runs them in the order below.
 Run the scenarios one at a time on a board you have not tested before. A
 board that hangs needs a reset, and a hang stops every scenario after it.
 
+`boundary` and `echo` send a length and then that many bytes. If the device
+drops some of them, it waits for the rest and swallows the commands that
+follow, so every later scenario reports `no answer from the device`. `bridge`
+gives up after 2 seconds without data and does not have this problem. On a
+board that may drop USB data, run `bridge` first, then `rxflood` and
+`writers`, then `boundary` and `echo` last, or reset the device between
+scenarios.
+
+```
+for s in bridge rxflood writers boundary echo; do
+	go run ./usbstall -dut <dut-port> -peer <peer-port> -scenario $s
+done
+```
+
 | Scenario | Checks |
 | --- | --- |
 | `resume` | After the stall the host reads again. Data flows and the main loop runs. |
