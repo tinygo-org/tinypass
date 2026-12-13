@@ -115,7 +115,8 @@ func main() {
 			continue
 		}
 		echo = echo[:0]
-		for {
+		// A host that keeps sending can keep the buffer from ever emptying.
+		for range 512 {
 			b, err := usb.ReadByte()
 			if err != nil {
 				break
