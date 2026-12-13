@@ -15,6 +15,8 @@
 //	'E' n32     echo the next n bytes
 //	'W'         write lines from three goroutines, print "writers done"
 //	'X' n32     print "forward ready", copy the next n bytes to the UART, print "forwarded <count>"
+//	'S'         print "stream ready core <n>", check the stream sequence until 2 s without data,
+//	            print "stream <count> <bad>" every 32 KiB and "streamed <count> <bad>" at the end
 //
 // n32 is a little endian 32 bit length. Other bytes are ignored.
 package main
@@ -84,7 +86,55 @@ func forward(uart interface{ WriteByte(byte) error }, n uint32) {
 	println("forwarded", count)
 }
 
+// streamByte is byte i of the stream scenario. It repeats every 64 KiB, so a
+// lost or repeated packet changes the bytes that follow.
+func streamByte(i uint32) byte { return byte(i) ^ byte(i>>8) }
+
+var spinSink uint32
+
+// stream drains with Buffered and ReadByte. If a held packet is never
+// released, Buffered stays 0 and this loop stops getting data.
+func stream() {
+	println("stream ready core", currentCore())
+	var count, bad uint32
+	var idle time.Time
+	rng := uint32(1)
+	for {
+		n := 0
+		for usb.Buffered() > 0 {
+			b, _ := usb.ReadByte()
+			if b != streamByte(count) {
+				bad++
+			}
+			count++
+			n++
+			if count%32768 == 0 {
+				println("stream", count, bad)
+			}
+		}
+		if n == 0 {
+			if idle.IsZero() {
+				idle = time.Now()
+			} else if time.Since(idle) > 2*time.Second {
+				break
+			}
+			runtime.Gosched()
+			continue
+		}
+		idle = time.Time{}
+		// Vary the pace so the buffer fills and drains at different points.
+		rng ^= rng << 13
+		rng ^= rng >> 17
+		rng ^= rng << 5
+		for i := rng % 4096; i > 0; i-- {
+			spinSink++
+		}
+	}
+	println("streamed", count, bad)
+}
+
 func main() {
+	pinReader()
 	uart := link
 	uart.Configure(machine.UARTConfig{BaudRate: 115200})
 	flusher, _ := any(usb).(interface{ Flush() })
@@ -144,6 +194,8 @@ func main() {
 					cmd, state, nlen, length = b, 1, 0, 0
 				case 'X':
 					state, nlen, length = 4, 0, 0
+				case 'S':
+					stream()
 				}
 			case 3:
 				blocks(int(b))

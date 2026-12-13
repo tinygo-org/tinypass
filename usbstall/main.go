@@ -15,20 +15,22 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.bug.st/serial"
 )
 
 var (
-	dutName  = flag.String("dut", "", "USB serial port of the device under test")
-	peerName = flag.String("peer", "", "USB serial port of the peer")
-	stall    = flag.Duration("stall", time.Minute, "how long the host stops reading")
-	which    = flag.String("scenario", "all", "all, "+strings.Join(names(), ", "))
-	cycles   = flag.Int("cycles", 100, "port open/close and DTR toggle cycles")
-	minRate  = flag.Int("minrate", 0, "fail the throughput check below this many bytes per second")
-	peer     serial.Port
-	fails    int
+	dutName   = flag.String("dut", "", "USB serial port of the device under test")
+	peerName  = flag.String("peer", "", "USB serial port of the peer")
+	stall     = flag.Duration("stall", time.Minute, "how long the host stops reading")
+	which     = flag.String("scenario", "all", "all, "+strings.Join(names(), ", "))
+	cycles    = flag.Int("cycles", 100, "port open/close and DTR toggle cycles")
+	minRate   = flag.Int("minrate", 0, "fail the throughput check below this many bytes per second")
+	streamFor = flag.Duration("streamfor", time.Minute, "how long the stream scenario sends")
+	peer      serial.Port
+	fails     int
 )
 
 var scenarios = []struct {
@@ -44,6 +46,7 @@ var scenarios = []struct {
 	{"boundary", boundary},
 	{"echo", echo},
 	{"bridge", bridge},
+	{"stream", stream},
 	{"writers", writers},
 	{"throughput", throughput},
 	{"touch", touch},
@@ -442,6 +445,109 @@ func bridge() {
 		}
 		result(fmt.Sprintf("bridge-%d", n), bytes.Equal(all, data), fmt.Sprintf("got=%d want=%d first difference=%d device=%q", len(all), total, first, line))
 	}
+}
+
+func streamByte(i uint32) byte { return byte(i) ^ byte(i>>8) }
+
+// stream sends a checked sequence for -streamfor in writes of random sizes
+// while the device drains it at a varying pace. Built with -scheduler=cores the
+// device reads on core 1 and the USB interrupt runs on core 0. A packet that is
+// held and never released stops the device from reading, and the host write blocks.
+func stream() {
+	dut := open(*dutName, 115200)
+	defer dut.Close()
+	if !quiet(dut) {
+		result("stream", false, "no answer from the device")
+		return
+	}
+	defer unquiet(dut)
+	dut.Write([]byte{'S'})
+	_, ready, ok := readLine(dut, "stream ready", 5*time.Second)
+	if !ok {
+		result("stream", false, "no answer from the device")
+		return
+	}
+	fmt.Println("#", ready)
+
+	var sent atomic.Uint32
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		rng := rand.New(rand.NewSource(5))
+		buf := make([]byte, 4096)
+		i := uint32(0)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			n := 1 + rng.Intn(len(buf))
+			for k := range buf[:n] {
+				buf[k] = streamByte(i + uint32(k))
+			}
+			writeAll(dut, buf[:n])
+			i += uint32(n)
+			sent.Store(i)
+		}
+	}()
+
+	start := time.Now()
+	last := start
+	stalled := false
+	var pending []byte
+	var final string
+	buf := make([]byte, 4096)
+	for final == "" {
+		now := time.Now()
+		if now.Sub(start) > *streamFor {
+			select {
+			case <-stop:
+			default:
+				close(stop)
+			}
+		}
+		if now.Sub(last) > 5*time.Second {
+			stalled = true
+			break
+		}
+		n, _ := dut.Read(buf)
+		pending = append(pending, buf[:n]...)
+		for {
+			j := bytes.IndexByte(pending, '\n')
+			if j < 0 {
+				break
+			}
+			line := strings.TrimSpace(string(pending[:j]))
+			pending = pending[j+1:]
+			switch {
+			case strings.HasPrefix(line, "stream "):
+				last = now
+			case strings.HasPrefix(line, "streamed "):
+				final = line
+			}
+		}
+	}
+	elapsed := time.Since(start)
+	select {
+	case <-stop:
+	default:
+		close(stop)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		stalled = true
+	}
+	total := sent.Load()
+	rate := float64(total) / elapsed.Seconds()
+	result("stream-progress", !stalled, fmt.Sprintf("sent=%d bytes/s=%.0f device=%q", total, rate, final))
+	if stalled {
+		fmt.Println("# the device stopped reading, reset it before the next scenario")
+		return
+	}
+	result("stream-data", final == fmt.Sprintf("streamed %d 0", total), final)
 }
 
 // writers has three goroutines on the device write at once. Every byte must
