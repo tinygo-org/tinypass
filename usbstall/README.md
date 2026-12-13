@@ -35,6 +35,15 @@ where that is not wired to the header, such as the Arduino Uno R4 WiFi, add a
    tinygo flash -target <dut-target> -port <dut-port> ./usbstall/flood
    ```
 
+   On a multicore board such as the RP2040 or RP2350, also build it with
+   `-scheduler=cores`. The main loop then runs on core 1 while the USB
+   interrupt stays on core 0, so every receive handoff crosses cores. Run
+   `stream` in both builds.
+
+   ```
+   tinygo flash -target pico -scheduler=cores -port <dut-port> ./usbstall/flood
+   ```
+
 4. Run the host program.
 
    ```
@@ -59,11 +68,12 @@ drops some of them, it waits for the rest and swallows the commands that
 follow, so every later scenario reports `no answer from the device`. `bridge`
 gives up after 2 seconds without data and does not have this problem. On a
 board that may drop USB data, run `bridge` first, then `rxflood` and
-`writers`, then `boundary` and `echo` last, or reset the device between
-scenarios.
+`writers`, then `boundary` and `echo`, or reset the device between
+scenarios. Run `stream` at the end. If it finds a stall the device stops
+reading USB until it is reset.
 
 ```
-for s in bridge rxflood writers boundary echo; do
+for s in bridge rxflood writers boundary echo stream; do
 	go run ./usbstall -dut <dut-port> -peer <peer-port> -scenario $s
 done
 ```
@@ -78,6 +88,7 @@ done
 | `rxflood` | Send 2 MiB to the DUT while it does not read. The write must finish, the DUT must answer afterwards and its main loop must run. It may drop data. |
 | `boundary` | Transfer sizes around the USB packet size in both directions. The DUT sends 100 blocks of 1 to 255 bytes and the host checks every byte. The host sends 64 KiB in writes of 1 to 1024 bytes and the DUT reports the count and the sum. |
 | `echo` | Send 256 KiB in writes of random sizes while reading the echo at the same time. The echo must match. |
+| `stream` | Send a checked byte sequence for `-streamfor` (default 1 minute) in writes of 1 to 4096 bytes. The DUT drains it with a `Buffered` and `ReadByte` loop at a varying pace, so its receive buffer fills and empties many times. The DUT must keep reading and every byte must arrive in order. With `-scheduler=cores` this stresses the handoff between the USB interrupt on core 0 and the reader on core 1. The detail shows the rate, which compares the two schedulers. |
 | `bridge` | Send 32 KiB in writes of 64, 1024 and 16384 bytes, as esptool does. The DUT copies each byte to its UART and the host reads it back from the peer port. Every byte must arrive in order. The host writes faster than the UART sends, so the DUT must make the host wait instead of dropping data. |
 | `writers` | Three goroutines on the DUT write at once. Every byte must arrive. Lines may interleave. |
 | `throughput` | Measure bytes per second from the DUT. It fails only below `-minrate`. |
@@ -101,6 +112,8 @@ done
 | `echo-integrity` | Data was lost, repeated or changed while both directions were busy. The detail shows the first differing offset. |
 | `bridge-N` with `got` below `want` | The device dropped bytes from the host when its receive buffer was full. The USB driver must NAK OUT packets until there is room. A USB to serial bridge built this way cannot flash a chip with esptool. |
 | `bridge-N` with `got` equal to `want` but a difference | Bytes were changed or reordered between USB and the UART. |
+| `stream-progress` | The DUT stopped receiving while the host was still sending. A packet the driver held when the buffer was full was never released, so `Buffered` stays 0 and the host is NAKed for good. Reset the DUT. A race between cores makes this more likely with `-scheduler=cores`. |
+| `stream-data` | Bytes were lost, repeated or changed. `bad` counts positions that differ, so one lost packet makes every later byte count. |
 | `writers-bytes` | Concurrent writers lose bytes. The transmit ring buffer needs locking. |
 | `throughput` | The rate is below `-minrate`. |
 | `touch-bootloader` | The 1200 baud touch is not handled while the main loop is blocked, or the board needs a different reset. Check how the board enters its bootloader. |
@@ -136,4 +149,5 @@ little endian.
 | `K` len | Swallow len bytes and print `sum <count> <sum>`. |
 | `E` len | Echo the next len bytes. |
 | `W` | Write lines from three goroutines and print `writers done`. |
+| `S` | Print `stream ready core <n>`, then check the stream sequence until 2 seconds pass without data. Print `stream <count> <bad>` every 32 KiB and `streamed <count> <bad>` at the end. |
 | `X` len | Print `forward ready`, copy the next len bytes to the UART, then print `forwarded <count>`. It stops after 2 seconds without data. |
