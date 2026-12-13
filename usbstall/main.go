@@ -348,7 +348,7 @@ func boundary() {
 		}
 		dut.Write(append([]byte{'K'}, le32(len(payload))...))
 		for off := 0; off < len(payload); off += n {
-			dut.Write(payload[off:min(off+n, len(payload))])
+			writeAll(dut, payload[off:min(off+n, len(payload))])
 		}
 		_, line, ok := readLine(dut, "sum", 10*time.Second)
 		result(fmt.Sprintf("boundary-rx-%d", n), ok && line == fmt.Sprintf("sum %d %d", len(payload), sum), line)
@@ -383,7 +383,7 @@ func echo() {
 	for off := 0; off < total; {
 		n := 1 + rng.Intn(300)
 		n = min(n, total-off)
-		dut.Write(data[off : off+n])
+		writeAll(dut, data[off:off+n])
 		off += n
 	}
 	all := <-got
