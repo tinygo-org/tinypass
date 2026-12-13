@@ -14,12 +14,14 @@
 //	'K' n32     swallow n bytes and print "sum <count> <sum>"
 //	'E' n32     echo the next n bytes
 //	'W'         write lines from three goroutines, print "writers done"
+//	'X' n32     print "forward ready", copy the next n bytes to the UART, print "forwarded <count>"
 //
 // n32 is a little endian 32 bit length. Other bytes are ignored.
 package main
 
 import (
 	"machine"
+	"runtime"
 	"time"
 )
 
@@ -58,6 +60,30 @@ func blocks(n int) {
 	}
 }
 
+// forward copies n bytes from USB to the UART like a USB to serial bridge.
+// It stops early if no byte arrives for 2 seconds, so lost bytes show in count.
+func forward(uart interface{ WriteByte(byte) error }, n uint32) {
+	println("forward ready")
+	count := uint32(0)
+	last := time.Now()
+	for count < n {
+		b, err := usb.ReadByte()
+		if err == nil {
+			uart.WriteByte(b)
+			count++
+			last = time.Time{}
+			continue
+		}
+		if last.IsZero() {
+			last = time.Now()
+		} else if time.Since(last) > 2*time.Second {
+			break
+		}
+		runtime.Gosched()
+	}
+	println("forwarded", count)
+}
+
 func main() {
 	uart := link
 	uart.Configure(machine.UARTConfig{BaudRate: 115200})
@@ -66,7 +92,7 @@ func main() {
 	var (
 		flush, quiet bool
 		deaf, lastL  time.Time
-		state        int // 0 command, 1 length, 2 payload, 3 block size
+		state        int // 0 command, 1 length, 2 payload, 3 block size, 4 forward length
 		cmd          byte
 		nlen         int
 		length       uint32
@@ -115,10 +141,19 @@ func main() {
 					state = 3
 				case 'K', 'E':
 					cmd, state, nlen, length = b, 1, 0, 0
+				case 'X':
+					state, nlen, length = 4, 0, 0
 				}
 			case 3:
 				blocks(int(b))
 				state = 0
+			case 4:
+				length |= uint32(b) << (8 * nlen)
+				nlen++
+				if nlen == 4 {
+					forward(uart, length)
+					state = 0
+				}
 			case 1:
 				length |= uint32(b) << (8 * nlen)
 				nlen++

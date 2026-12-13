@@ -64,6 +64,7 @@ board that hangs needs a reset, and a hang stops every scenario after it.
 | `rxflood` | Send 2 MiB to the DUT while it does not read. The write must finish, the DUT must answer afterwards and its main loop must run. It may drop data. |
 | `boundary` | Transfer sizes around the USB packet size in both directions. The DUT sends 100 blocks of 1 to 255 bytes and the host checks every byte. The host sends 64 KiB in writes of 1 to 1024 bytes and the DUT reports the count and the sum. |
 | `echo` | Send 256 KiB in writes of random sizes while reading the echo at the same time. The echo must match. |
+| `bridge` | Send 32 KiB in writes of 64, 1024 and 16384 bytes, as esptool does. The DUT copies each byte to its UART and the host reads it back from the peer port. Every byte must arrive in order. The host writes faster than the UART sends, so the DUT must make the host wait instead of dropping data. |
 | `writers` | Three goroutines on the DUT write at once. Every byte must arrive. Lines may interleave. |
 | `throughput` | Measure bytes per second from the DUT. It fails only below `-minrate`. |
 | `touch` | After the stall the host opens the port at 1200 baud and closes it. The DUT serial port must disappear, which means it entered its bootloader. This leaves the DUT in its bootloader. |
@@ -84,6 +85,8 @@ board that hangs needs a reset, and a hang stops every scenario after it.
 | `boundary-tx-N` | The device loses or repeats bytes for blocks of N bytes. Check how the driver ends a transfer that is a multiple of the packet size. |
 | `boundary-rx-N` | The device loses or changes bytes sent in writes of N bytes. |
 | `echo-integrity` | Data was lost, repeated or changed while both directions were busy. The detail shows the first differing offset. |
+| `bridge-N` with `got` below `want` | The device dropped bytes from the host when its receive buffer was full. The USB driver must NAK OUT packets until there is room. A USB to serial bridge built this way cannot flash a chip with esptool. |
+| `bridge-N` with `got` equal to `want` but a difference | Bytes were changed or reordered between USB and the UART. |
 | `writers-bytes` | Concurrent writers lose bytes. The transmit ring buffer needs locking. |
 | `throughput` | The rate is below `-minrate`. |
 | `touch-bootloader` | The 1200 baud touch is not handled while the main loop is blocked, or the board needs a different reset. Check how the board enters its bootloader. |
@@ -119,3 +122,4 @@ little endian.
 | `K` len | Swallow len bytes and print `sum <count> <sum>`. |
 | `E` len | Echo the next len bytes. |
 | `W` | Write lines from three goroutines and print `writers done`. |
+| `X` len | Print `forward ready`, copy the next len bytes to the UART, then print `forwarded <count>`. It stops after 2 seconds without data. |
