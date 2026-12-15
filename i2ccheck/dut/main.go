@@ -1,7 +1,7 @@
 //go:build tinygo
 
 // DUT firmware for the I2C hardware test. Runs controller tests against an
-// ATmega328P peer in hardware TWI target mode at address 0x42.
+// ATmega328P or RP2040 peer in hardware I2C target mode at address 0x42.
 package main
 
 import (
@@ -158,6 +158,18 @@ func peerStats() (txCount, txNack, wrCount uint8, ok bool) {
 	return buf[1], buf[2], buf[3], true
 }
 
+// peerRestarts returns the repeated START count of the last transfer.
+// known is false when the peer cannot detect repeated STARTs.
+func peerRestarts() (n uint8, known, ok bool) {
+	drainLink()
+	link.WriteByte('R')
+	var buf [2]byte
+	if !readLinkBytes(buf[:], 300*time.Millisecond) || buf[0] != 'R' {
+		return 0, false, false
+	}
+	return buf[1], buf[1] != 0xFF, true
+}
+
 func runGroup(name string, fn func()) {
 	println("RUN " + name)
 	start := time.Now()
@@ -261,6 +273,17 @@ func runRateChecks(tag string, freq uint32) {
 		} else {
 			fail("restart-"+tag, "wrong="+utoa(wrong))
 		}
+	}
+	n, known, ok := peerRestarts()
+	switch {
+	case !ok:
+		fail("restart-detect-"+tag, "peer cmd failed")
+	case !known:
+		println("# restart-detect-" + tag + " skipped, peer cannot detect repeated START")
+	case n == 1:
+		pass("restart-detect-"+tag, "restarts=1")
+	default:
+		fail("restart-detect-"+tag, "restarts="+utoa(uint32(n))+", want 1 (STOP between write and read?)")
 	}
 }
 

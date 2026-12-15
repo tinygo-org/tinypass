@@ -13,6 +13,7 @@
 //	'D' n8     drop off I2C bus after n data bytes of next write; reply 'K'
 //	'E'        re-enable TWI target cleanly; reply 'K'
 //	'H'        stretch and shift 0x00 on next read for DUT reset test; reply 'K'
+//	'R'        reply 'R', 0xFF (repeated START count unknown)
 package main
 
 import (
@@ -253,6 +254,11 @@ func main() {
 		case 'H':
 			holdNextRead = true
 			uart.WriteByte('K')
+		case 'R':
+			// Status 0xA0 covers both STOP and repeated START (ATmega328P
+			// datasheet section 22.7.4), so the count is unknown.
+			uart.WriteByte('R')
+			uart.WriteByte(0xFF)
 		}
 	}
 }
