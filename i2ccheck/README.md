@@ -19,6 +19,14 @@ to a host PC over its USB serial port.
    | I2C (`I2C0`) | `A4` SDA, `A5` SCL | `A4` SDA, `A5` SCL | `GP4` SDA, `GP5` SCL |
    | Stuck bus | `A4` SDA | `D7` (open drain) | `GP7` (open drain) |
 
+   3.3 V DUTs for the Pico peer:
+
+   | Signal | XIAO (SAMD21) | Feather M4 (SAMD51) | Pico peer |
+   | --- | --- | --- | --- |
+   | Control UART | `D6` TX, `D7` RX | `D1` TX, `D0` RX | `GP1` RX, `GP0` TX |
+   | I2C (`I2C0`) | `D4` SDA, `D5` SCL | `SDA`, `SCL` | `GP4` SDA, `GP5` SCL |
+   | Stuck bus | `D4` SDA | `SDA` | `GP7` (open drain) |
+
    Check that both boards use the same logic level or add a level shifter.
 4. Flash each board. Disconnect `D0`/`D1` while flashing an Uno R3 or Nano R3
    peer because its USB bridge shares those pins.
@@ -69,6 +77,7 @@ target events at address `0x42`.
 | `D` n8 | Disable TWI after `n` data bytes of the next write (`0` re-enables). Reply `K`. |
 | `E` | Re-enable TWI target cleanly. Reply `K`. |
 | `H` | Stretch SCL and shift `0x00` on the next read for the DUT reset test. Reply `K`. |
+| `R` | Reply `'R'`, repeated START count of the last transfer, or `0xFF` if unknown. |
 
 Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 `0x10..0x2F` 32-byte read/write RAM, `0x30` last write byte count.
@@ -78,7 +87,7 @@ Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 | Group | Checks |
 | --- | --- |
 | `ping` | Control UART wiring and peer response. |
-| `100khz` | Address scan (`0x08..0x77`), 1/2/3/16-byte `ReadRegister` with peer NACK check, `WriteRegister` + `ReadRegister`, and repeated START `Tx`. |
+| `100khz` | Address scan (`0x08..0x77`), 1/2/3/16-byte `ReadRegister` with peer NACK check, `WriteRegister` + `ReadRegister`, and repeated START `Tx`. With the Pico peer, `restart-detect` checks that the write and read of `Tx` are one transfer with one repeated START. |
 | `400khz` | Same checks at 400 kHz. |
 | `stuckbus` | Peer pulls SDA low on `D7`; `Configure` returns an error without hanging, then succeeds and reads after release. |
 | `busdrop` | Peer drops off the bus mid-write; `WriteRegister` returns an error and the next `ReadRegister` recovers. |
@@ -92,6 +101,15 @@ Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 | `scan-*` slow or missing `0x42` | NACK polling loop is hitting the spin timeout instead of checking `NACKF`, or missing pull-ups. |
 | `read1-*`, `read2-*`, or `read3-*` fails | Receive `WAIT`/`ACKBT`/`SP` sequence is off, or last byte was not NACKed. |
 | `restart-*` fails | Repeated START (`RS`) did not clear `START` first or did not wait for `RS == 0`. |
+| `restart-detect-*` fails with `restarts=0` | `Tx` sends STOP and a new START between the write and the read instead of a repeated START. |
 | `400k` fails while `100k` passes | Pull-ups are too weak (add external 4.7 kΩ resistors) or 400 kHz bitrate settings are wrong. |
 | `stuck-detect` hangs or succeeds | `Configure` does not check SDA before enabling IIC or does not fail when SDA stays low after 9 clocks. |
 | `busdrop-recover` fails | Error path did not reset the peripheral or clear status flags. |
+
+## Peer limits
+
+Only the Pico peer checks for repeated START. The ATmega328P reports STOP and
+repeated START with the same status code `0xA0` (datasheet section 22.7.4), so
+the Uno R3 peer skips `restart-detect` and keeps its register pointer across a
+STOP. The Pico peer resets its register pointer on STOP, so `restart-*` also
+fails there when a STOP splits a combined `Tx`.

@@ -32,6 +32,8 @@ var (
 	lastTxNack     uint8
 	dropAfter      uint8
 	holdNextRead   bool
+	curRestarts    uint8
+	lastRestarts   uint8
 )
 
 func idByte(i uint8) byte {
@@ -62,6 +64,8 @@ func enableI2C() {
 	holdNextRead = false
 	expectReg = true
 	inRead = false
+	curRestarts = 0
+	lastRestarts = 0
 	_ = machine.I2C0.Configure(machine.I2CConfig{
 		Frequency: 400_000,
 		SDA:       machine.GP4,
@@ -81,6 +85,7 @@ func serviceI2C() {
 	const activeMask = rp.I2C0_IC_RAW_INTR_STAT_RD_REQ |
 		rp.I2C0_IC_RAW_INTR_STAT_RX_DONE |
 		rp.I2C0_IC_RAW_INTR_STAT_STOP_DET |
+		rp.I2C0_IC_RAW_INTR_STAT_RESTART_DET |
 		rp.I2C0_IC_RAW_INTR_STAT_TX_ABRT
 
 	for spins := 0; spins < 50000; spins++ {
@@ -117,6 +122,12 @@ func serviceI2C() {
 
 		stat := bus.IC_RAW_INTR_STAT.Get()
 
+		if stat&rp.I2C0_IC_RAW_INTR_STAT_RESTART_DET != 0 {
+			spins = 0
+			curRestarts++
+			bus.IC_CLR_RESTART_DET.Get()
+		}
+
 		if stat&rp.I2C0_IC_RAW_INTR_STAT_STOP_DET != 0 {
 			// Reset regPtr on STOP so combined Tx must use repeated START
 			// (UM10204 rev 7 section 3.1.10).
@@ -124,6 +135,8 @@ func serviceI2C() {
 			expectReg = true
 			inRead = false
 			regPtr = 0
+			lastRestarts = curRestarts
+			curRestarts = 0
 			bus.IC_CLR_STOP_DET.Get()
 			if bus.IC_RXFLR.Get() == 0 && stat&rp.I2C0_IC_RAW_INTR_STAT_RD_REQ == 0 {
 				return
@@ -240,6 +253,9 @@ func main() {
 		case 'H':
 			holdNextRead = true
 			uart.WriteByte('K')
+		case 'R':
+			uart.WriteByte('R')
+			uart.WriteByte(lastRestarts)
 		}
 	}
 }
