@@ -67,6 +67,9 @@ when the host program started are shown but not counted.
 
 ## Peer protocol
 
+Flash the peer and the DUT from the same revision. The reply formats change
+between revisions, and a mismatch shows up as peer reply timeouts.
+
 The peer runs a command server on UART0 (`GP0`/`GP1`) at 115200 baud. Values
 are little endian.
 
@@ -75,7 +78,7 @@ are little endian.
 | `P` | Reply `K`. |
 | `M` windowMs16 | Reply `K`, measure SCK/WS edges and slot widths over `windowMs`, reply `'M'`, `sckEdges32`, `wsEdges32`, `elapsedUS32`, `minSlot16`, `maxSlot16`, `maxWsGapUS32`. |
 | `C` maxFrames16 dataBits8 std8 timeoutMs16 | Reply `K`, capture target frames (`std`: 0=Philips, 1=MSB, 2=LSB), reply `'C'`, `got16`, `nonZero16`, 4 `[left32, right32]` frames, `minSlot16`, `maxSlot16`, `maxWsGapUS32`. |
-| `S` frames16 baseL16 baseR16 timeoutMs16 | Reply `K`, verify continuous incrementing 16-bit Philips stream, reply `'S'`, `got16`, `matched16`, `drops16`, `repeats16`, `maxWsGapUS32`. `drops` counts skipped sequence values plus silent or corrupt frames. |
+| `S` frames16 baseL16 baseR16 timeoutMs16 | Reply `K`, verify continuous incrementing 16-bit Philips stream, reply `'S'`, `got16`, `matched16`, `drops16`, `repeats16`, `maxWsGapUS32`, `split16`. `drops` counts skipped sequence values plus silent or corrupt frames. `split` counts non-silent frames whose left and right samples disagree. |
 | `T` rateHz32 frames16 baseL16 baseR16 pinSel8 | Reply `K`, drive SCK/WS/SD as 16-bit Philips controller (`pinSel` 0=`GP4`, 1=`GP5`), reply `'T'`, `sent16`. |
 | `E` rateHz32 maxFrames16 timeoutMs16 | Reply `K`, drive SCK/WS as controller while capturing `GP4`, reply `'E'` with capture payload. |
 | `L` enable8 | Enable or disable PIO hardware loopback `GP4 -> GP5`. Reply `K`. |
@@ -90,6 +93,8 @@ are little endian.
 | `rate` | Measured WS rate matches `AudioFrequency` (16, 44.1, 48 kHz) and SCK rate matches `WS * 32`. |
 | `data` | Left and right 16-bit patterns from `WriteStereo`. |
 | `mono` | `WriteMono` with `Stereo` false (16-bit) and 32-bit mono data. |
+| `order` | Left and right words stay on the same WS phase across repeated `Configure`, `Enable(true)`, write, `Enable(false)` cycles (tinygo-org/tinygo#7176 review). |
+| `monoseq` | `WriteMono` of consecutive samples puts each sample on both slots of one frame with no skipped samples, also after a TX underrun between writes. |
 | `receive` | Peer acts as controller and drives SD; checks `ReadStereo` and `ReadMono` in `I2SModeReceiver`. |
 | `extclock` | `I2SClockSourceExternal`, with the peer generating SCK and WS for both TX and RX. |
 | `standard` | Philips, MSB, and LSB bit alignment relative to the WS edge. With 16-bit data in 16-bit slots MSB and LSB give the same bits, so only Philips vs non-Philips is checked. |

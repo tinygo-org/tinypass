@@ -566,6 +566,7 @@ func streamCheck(wantFrames, baseLeft, baseRight, timeoutMs uint16) {
 		matched uint16
 		drops   uint16
 		repeats uint16
+		split   uint16
 		got     uint16
 	)
 
@@ -635,6 +636,9 @@ func streamCheck(wantFrames, baseLeft, baseRight, timeoutMs uint16) {
 							} else {
 								// Silence or a corrupt frame. The next sample is still expect.
 								drops++
+								if l16 != 0 && r16 != 0 {
+									split++
+								}
 							}
 						}
 						haveLeft = false
@@ -664,6 +668,7 @@ func streamCheck(wantFrames, baseLeft, baseRight, timeoutMs uint16) {
 	writeU16(drops)
 	writeU16(repeats)
 	writeU32(maxWsGapUS)
+	writeU16(split)
 }
 
 // controllerTX handles 'T' rateHz32 frames16 baseLeft16 baseRight16 pinSel8.

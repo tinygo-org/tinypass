@@ -296,12 +296,13 @@ type streamReply struct {
 	drops      uint16
 	repeats    uint16
 	maxWsGapUS uint32
+	split      uint16
 	ok         bool
 }
 
 func readStreamReply(timeout time.Duration) streamReply {
 	var r streamReply
-	var buf [13]byte
+	var buf [15]byte
 	if !readLinkBytes(buf[:], timeout) || buf[0] != 'S' {
 		return r
 	}
@@ -310,6 +311,7 @@ func readStreamReply(timeout time.Duration) streamReply {
 	r.drops = getU16(buf[5:7])
 	r.repeats = getU16(buf[7:9])
 	r.maxWsGapUS = getU32(buf[9:13])
+	r.split = getU16(buf[13:15])
 	r.ok = true
 	return r
 }
@@ -407,6 +409,8 @@ func runSuite(runDuplex, runMCLK bool) {
 		runGroup("rate", testRate)
 		runGroup("data", testData)
 		runGroup("mono", testMono)
+		runGroup("order", testChannelOrder)
+		runGroup("monoseq", testMonoSequence)
 		runGroup("standard", testStandard)
 		runGroup("format", testFormat)
 		runGroup("stream", testStream)
@@ -586,6 +590,121 @@ func testMono() {
 		pass("mono-32bit", "left="+hex32(cap.frames[0][0])+" slot="+utoa(uint32(cap.minSlot)))
 	} else {
 		fail("mono-32bit", "left="+hex32(cap.frames[0][0])+" want="+hex32(want32)+" slot="+utoa(uint32(cap.minSlot)))
+	}
+}
+
+func testChannelOrder() {
+	const cycles = 8
+	swapped := 0
+	bad := 0
+	for c := 0; c < cycles; c++ {
+		if err := i2sBus.Configure(defaultTXConfig(16000)); err != nil {
+			fail("order-stable", "configure err="+errText(err))
+			return
+		}
+		i2sBus.Enable(true)
+		n := uint16(0x1234 + c*0x111)
+		w := uint32(n) | (uint32(^n) << 16)
+		var buf [64]uint32
+		for i := range buf {
+			buf[i] = w
+		}
+		if !startPeerCapture(256, 16, stdPhilips, 800) {
+			fail("order-stable", "peer arm failed")
+			return
+		}
+		_, _ = i2sBus.WriteStereo(buf[:])
+		_, _ = i2sBus.WriteStereo(buf[:])
+		cap := readCaptureReply('C', 1200*time.Millisecond)
+		i2sBus.Enable(false)
+		if !cap.ok || cap.nonZero == 0 {
+			bad++
+			continue
+		}
+		// Frame 0 can be partial if the first word lands in the right slot.
+		l, r := cap.frames[1][0], cap.frames[1][1]
+		if cap.frames[2] != cap.frames[1] || cap.frames[3] != cap.frames[1] {
+			bad++
+			continue
+		}
+		if l == uint32(n) && r == uint32(^n) {
+			continue
+		}
+		if l == uint32(^n) && r == uint32(n) {
+			swapped++
+		} else {
+			bad++
+		}
+	}
+	detail := "cycles=" + utoa(cycles) + " swapped=" + utoa(uint32(swapped)) + " bad=" + utoa(uint32(bad))
+	if swapped == 0 && bad == 0 {
+		pass("order-stable", detail)
+	} else {
+		fail("order-stable", detail)
+	}
+}
+
+func testMonoSequence() {
+	cfg := defaultTXConfig(16000)
+	cfg.Stereo = false
+	if !configure("mono-sequence", cfg) {
+		return
+	}
+	const base = uint16(0x1000)
+	const chunk = 64
+	if !startPeerStream(256, base, base, 1500) {
+		fail("mono-sequence", "peer arm failed")
+		return
+	}
+	var buf [chunk]uint16
+	idx := uint16(0)
+	for c := 0; c < 5; c++ {
+		for i := range buf {
+			buf[i] = base + idx
+			idx++
+		}
+		_, _ = i2sBus.WriteMono(buf[:])
+	}
+	sr := readStreamReply(2000 * time.Millisecond)
+	if !sr.ok {
+		fail("mono-sequence", "peer stream reply timeout")
+		return
+	}
+	detail := "matched=" + utoa(uint32(sr.matched)) + " drops=" + utoa(uint32(sr.drops)) + " repeats=" + utoa(uint32(sr.repeats)) + " split=" + utoa(uint32(sr.split))
+	if sr.matched >= 200 && sr.drops == 0 && sr.repeats == 0 && sr.split == 0 {
+		pass("mono-sequence", detail)
+	} else {
+		fail("mono-sequence", detail)
+	}
+
+	// Let the transmitter underrun between writes. Frames after the gap
+	// must still carry the same sample on both slots.
+	if !configure("mono-underrun", cfg) {
+		return
+	}
+	if !startPeerStream(256, base, base, 1500) {
+		fail("mono-underrun", "peer arm failed")
+		return
+	}
+	idx = 0
+	for c := 0; c < 6; c++ {
+		for i := range buf {
+			buf[i] = base + idx
+			idx++
+		}
+		_, _ = i2sBus.WriteMono(buf[:])
+		time.Sleep(20 * time.Millisecond)
+	}
+	sr = readStreamReply(2000 * time.Millisecond)
+	if !sr.ok {
+		fail("mono-underrun", "peer stream reply timeout")
+		return
+	}
+	detail = "got=" + utoa(uint32(sr.got)) + " matched=" + utoa(uint32(sr.matched)) + " split=" + utoa(uint32(sr.split))
+	if sr.matched > 0 && sr.split == 0 {
+		pass("mono-underrun", detail)
+	} else {
+		fail("mono-underrun", detail)
 	}
 }
 
