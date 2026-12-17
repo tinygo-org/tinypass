@@ -110,6 +110,10 @@ func servicePeer() {
 			if stat&rp.I2C0_IC_RAW_INTR_STAT_TX_ABRT != 0 {
 				bus.IC_CLR_TX_ABRT.Get()
 			}
+			if stretchTicks > 0 && lastTxCount == 0 {
+				time.Sleep(time.Duration(stretchTicks) * 10 * time.Millisecond)
+				stretchTicks = 0
+			}
 			if holdNextRead && lastTxCount >= 1 {
 				holdNextRead = false
 				// Stretch SCL past the DUT timeout so it hits CPUReset, then

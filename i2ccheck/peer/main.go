@@ -12,6 +12,7 @@
 //	'D' n8     drop off I2C bus after n data bytes of next write; reply 'K'
 //	'E'        re-enable the I2C target cleanly; reply 'K'
 //	'H'        stretch and shift 0x00 on next read for DUT reset test; reply 'K'
+//	'T' n8     stretch SCL for n*10 ms before the first byte of the next read; reply 'K'
 //	'R'        reply 'R', repeated START count of the last transfer, or 0xFF if unknown
 package main
 
@@ -34,6 +35,7 @@ var (
 	lastTxNack     uint8
 	dropAfter      uint8
 	holdNextRead   bool
+	stretchTicks   uint8
 )
 
 func idByte(i uint8) byte {
@@ -56,6 +58,7 @@ func readReg(r uint8) byte {
 func resetState() {
 	dropAfter = 0
 	holdNextRead = false
+	stretchTicks = 0
 	expectReg = true
 }
 
@@ -144,6 +147,13 @@ func main() {
 			uart.WriteByte('K')
 		case 'H':
 			holdNextRead = true
+			uart.WriteByte('K')
+		case 'T':
+			n, ok := readByte()
+			if !ok {
+				break
+			}
+			stretchTicks = n
 			uart.WriteByte('K')
 		case 'R':
 			uart.WriteByte('R')
