@@ -48,6 +48,7 @@ The DUT prints these lines. The host program shows them as they arrive.
 | `END <group> <n>ms` | The group finished. |
 | `PASS <name> <detail>` | One check passed. |
 | `FAIL <name> <detail>` | One check failed. |
+| `SKIP <name> <detail>` | The driver does not support this check. |
 | `# ...` | Notes or progress. Not a result. |
 | `DONE` | All tests finished. |
 

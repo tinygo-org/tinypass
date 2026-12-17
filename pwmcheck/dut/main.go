@@ -11,7 +11,6 @@ import (
 
 type pwmPeripheral interface {
 	Configure(machine.PWMConfig) error
-	SetPeriod(uint64) error
 	Top() uint32
 	Channel(machine.Pin) (uint8, error)
 	Set(uint8, uint32)
@@ -214,6 +213,10 @@ func fail(name, detail string) {
 	println("FAIL " + name + " " + detail)
 }
 
+func skip(name, detail string) {
+	println("SKIP " + name + " " + detail)
+}
+
 func runSuite(useSecondary bool) {
 	pwm := pwmPrimary
 	pin := pwmPrimaryPin
@@ -365,6 +368,11 @@ func runSuite(useSecondary bool) {
 	})
 
 	runGroup("setperiod", func() {
+		sp, ok := pwm.(interface{ SetPeriod(uint64) error })
+		if !ok {
+			skip("setperiod", "driver has no SetPeriod")
+			return
+		}
 		var err error
 		ch, err = configurePWM(pwm, pin, period1kHz)
 		if err != nil {
@@ -377,7 +385,7 @@ func runSuite(useSecondary bool) {
 		startMeasure(80)
 		time.Sleep(20 * time.Millisecond)
 		const period2kHz uint64 = 500_000
-		if err := pwm.SetPeriod(period2kHz); err != nil {
+		if err := sp.SetPeriod(period2kHz); err != nil {
 			_, _ = finishMeasure(80)
 			fail("setperiod", err.Error())
 			return
