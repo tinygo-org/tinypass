@@ -13,10 +13,14 @@
 //	'E'        re-enable the I2C target cleanly; reply 'K'
 //	'H'        stretch and shift 0x00 on next read for DUT reset test; reply 'K'
 //	'T' n8     stretch SCL for n*10 ms before the first byte of the next read; reply 'K'
+//	'B' n8     reply 'K', then START, hold SCL low n ms, STOP
 //	'R'        reply 'R', repeated START count of the last transfer, or 0xFF if unknown
 package main
 
-import "machine"
+import (
+	"machine"
+	"time"
+)
 
 const (
 	ctrlBaud = 115200
@@ -105,6 +109,12 @@ func readByte() (byte, bool) {
 	return 0, false
 }
 
+func busyWait(d time.Duration) {
+	start := time.Now()
+	for time.Since(start) < d {
+	}
+}
+
 func main() {
 	peerInit()
 	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
@@ -155,6 +165,13 @@ func main() {
 			}
 			stretchTicks = n
 			uart.WriteByte('K')
+		case 'B':
+			n, ok := readByte()
+			if !ok {
+				break
+			}
+			uart.WriteByte('K')
+			holdBusBusy(n)
 		case 'R':
 			uart.WriteByte('R')
 			uart.WriteByte(restartCount())

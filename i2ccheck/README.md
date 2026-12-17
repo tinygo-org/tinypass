@@ -78,6 +78,7 @@ target events at address `0x42`.
 | `E` | Re-enable TWI target cleanly. Reply `K`. |
 | `H` | Stretch SCL and shift `0x00` on the next read for the DUT reset test. Reply `K`. |
 | `T` n8 | Stretch SCL for `n` × 10 ms before the first byte of the next read. Reply `K`. |
+| `B` n8 | Reply `K`, then act as another controller: send START, hold SCL low for `n` ms, send STOP. |
 | `R` | Reply `'R'`, repeated START count of the last transfer, or `0xFF` if unknown. |
 
 Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
@@ -93,6 +94,7 @@ Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 | `stuckbus` | Peer pulls SDA low on `D7`; `Configure` returns an error without hanging, then succeeds and reads after release. |
 | `busdrop` | Peer drops off the bus mid-write; `WriteRegister` returns an error and the next `ReadRegister` recovers. |
 | `stretch` | Peer stretches SCL for 1 s after the read address. `ReadRegister` returns an error before the stretch ends, and the next `ReadRegister` recovers. |
+| `busy` | Peer acts as another controller holding the bus for 50 ms. `ReadRegister` waits for the STOP and reads correct data, or returns an error. The next `ReadRegister` recovers. |
 | `reset-recovery` | With `-reset`, DUT resets mid-read via `machine.CPUReset` and `Configure` clears the bus after reboot. |
 
 ## Failure modes
@@ -108,6 +110,8 @@ Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 | `stuck-detect` hangs or succeeds | `Configure` does not check SDA before enabling IIC or does not fail when SDA stays low after 9 clocks. |
 | `busdrop-recover` fails | Error path did not reset the peripheral or clear status flags. |
 | `stretch-timeout` fails after about 1000 ms | A wait for the target has no timeout, so the driver hangs while SCL is held low. |
+| `busy-wait` fails | The driver started a transfer while another controller owned the bus, or took more than 1 s. |
+| `busy-recover` fails | The driver did not return to idle after the other controller sent STOP. |
 
 ## Peer limits
 

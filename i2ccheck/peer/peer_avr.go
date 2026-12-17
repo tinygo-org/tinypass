@@ -21,6 +21,10 @@ const (
 
 	// D7 is PD7, used as an open-drain fault injector on SDA.
 	pinFault = 1 << 7
+
+	// A4 (PC4) is SDA and A5 (PC5) is SCL.
+	pinSDA = 1 << 4
+	pinSCL = 1 << 5
 )
 
 var stretchNow bool
@@ -145,6 +149,36 @@ func servicePeer() {
 		avr.TWDR.Set(nextReadByte())
 		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
 	}
+}
+
+// holdBusBusy acts as another controller that owns the bus. It sends a START,
+// holds SCL low for ms milliseconds, then sends a STOP.
+func holdBusBusy(ms uint8) {
+	avr.TWCR.Set(0)
+	avr.DDRC.ClearBits(pinSDA | pinSCL)
+	avr.PORTC.SetBits(pinSDA | pinSCL)
+	busyWait(20 * time.Microsecond)
+	busDrive(pinSDA)
+	busyWait(20 * time.Microsecond)
+	busDrive(pinSCL)
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+	busRelease(pinSCL)
+	busyWait(20 * time.Microsecond)
+	busRelease(pinSDA)
+	busyWait(20 * time.Microsecond)
+	enablePeer()
+}
+
+// busDrive pulls a line low. busRelease lets it float up with the internal
+// pull-up, which TWI also uses (ATmega328P datasheet section 22.5.1).
+func busDrive(bit uint8) {
+	avr.PORTC.ClearBits(bit)
+	avr.DDRC.SetBits(bit)
+}
+
+func busRelease(bit uint8) {
+	avr.DDRC.ClearBits(bit)
+	avr.PORTC.SetBits(bit)
 }
 
 func setFaultLow(hold bool) {
