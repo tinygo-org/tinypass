@@ -1,41 +1,25 @@
-//go:build tinygo && avr
+//go:build tinygo && (avr || rp2040)
 
-// Peer firmware for i2ccheck on ATmega328P (Arduino Uno R3 or Nano R3).
-// Runs hardware TWI in target mode at address 0x42 on A4/A5, with D7 as an
-// open-drain stuck-bus fault pin wired to SDA. Control channel is UART on
-// D0/D1 at 115200 baud.
+// Peer firmware for i2ccheck. Runs the I2C target at address 0x42 and a
+// command server on the control UART at 115200 baud. peer_avr.go and
+// peer_rp2040.go hold the hardware specific parts.
 //
 // Commands:
 //
 //	'P'        reply 'K'
 //	'S'        reply 'S', lastTxCount8, lastTxNack8, lastWriteCount8
-//	'L' hold8  pull D7 low if hold!=0, release high-Z if 0; reply 'K'
+//	'L' hold8  pull the fault pin low if hold!=0, release high-Z if 0; reply 'K'
 //	'D' n8     drop off I2C bus after n data bytes of next write; reply 'K'
-//	'E'        re-enable TWI target cleanly; reply 'K'
+//	'E'        re-enable the I2C target cleanly; reply 'K'
 //	'H'        stretch and shift 0x00 on next read for DUT reset test; reply 'K'
-//	'R'        reply 'R', 0xFF (repeated START count unknown)
+//	'R'        reply 'R', repeated START count of the last transfer, or 0xFF if unknown
 package main
 
-import (
-	"device/avr"
-	"machine"
-	"runtime/interrupt"
-	"time"
-)
+import "machine"
 
 const (
-	ctrlBaud  = 115200
-	idleSpins = 40000
-	twiAddr   = 0x42
-
-	// TWI control bits (ATmega328P datasheet section 22.9).
-	twcrTWINT = 1 << 7
-	twcrTWEA  = 1 << 6
-	twcrTWSTO = 1 << 4
-	twcrTWEN  = 1 << 2
-
-	// D7 is PD7, used as an open-drain fault injector on SDA.
-	pinFault = 1 << 7
+	ctrlBaud = 115200
+	twiAddr  = 0x42
 )
 
 var (
@@ -43,7 +27,7 @@ var (
 
 	ram            [32]byte
 	regPtr         uint8
-	expectReg      bool
+	expectReg      = true
 	wroteData      bool
 	lastWriteCount uint8
 	lastTxCount    uint8
@@ -69,130 +53,48 @@ func readReg(r uint8) byte {
 	}
 }
 
-func enableTWI() {
+func resetState() {
 	dropAfter = 0
 	holdNextRead = false
-	avr.TWAR.Set(twiAddr << 1)
-	avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
+	expectReg = true
 }
 
-func stepTWI() (doHold, done bool) {
-	status := avr.TWSR.Get() & 0xF8
-	switch status {
-	case 0x60, 0x68:
-		// SLA+W received, ACK returned.
-		expectReg = true
+// gotByte handles a byte written by the controller. It reports whether the
+// peer should drop off the bus now.
+func gotByte(b byte) bool {
+	if expectReg {
+		regPtr = b
+		expectReg = false
 		wroteData = false
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, false
-
-	case 0x80:
-		// Data byte received, ACK returned.
-		b := avr.TWDR.Get()
-		if expectReg {
-			regPtr = b
-			expectReg = false
-		} else {
-			if !wroteData {
-				lastWriteCount = 0
-				wroteData = true
-			}
-			if regPtr >= 0x10 && regPtr < 0x30 {
-				ram[regPtr-0x10] = b
-			}
-			regPtr++
-			lastWriteCount++
-			if dropAfter > 0 && lastWriteCount >= dropAfter {
-				// Drop off the bus mid-transfer.
-				dropAfter = 0
-				avr.TWCR.Set(twcrTWINT)
-				return false, true
-			}
-		}
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, false
-
-	case 0x88, 0xA0:
-		// Data NACKed or STOP/repeated START received.
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, true
-
-	case 0xA8, 0xB0:
-		// SLA+R received, ACK returned.
-		lastTxCount = 0
-		lastTxNack = 0
-		avr.TWDR.Set(readReg(regPtr))
-		regPtr++
-		lastTxCount++
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, false
-
-	case 0xB8:
-		// Data transmitted, ACK received.
-		if holdNextRead {
-			holdNextRead = false
-			return true, true
-		}
-		avr.TWDR.Set(readReg(regPtr))
-		regPtr++
-		lastTxCount++
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, false
-
-	case 0xC0:
-		// Data transmitted, NACK received.
-		lastTxNack = 1
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, true
-
-	case 0xC8:
-		// Last data transmitted, ACK received.
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, true
-
-	case 0x00:
-		// Bus error.
-		avr.TWCR.Set(twcrTWINT | twcrTWSTO | twcrTWEA | twcrTWEN)
-		return false, true
-
-	default:
-		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-		return false, true
+		return false
 	}
+	if !wroteData {
+		lastWriteCount = 0
+		wroteData = true
+	}
+	if regPtr >= 0x10 && regPtr < 0x30 {
+		ram[regPtr-0x10] = b
+	}
+	regPtr++
+	lastWriteCount++
+	if dropAfter > 0 && lastWriteCount >= dropAfter {
+		dropAfter = 0
+		return true
+	}
+	return false
 }
 
-func serviceTWI() {
-	if avr.TWCR.Get()&twcrTWINT == 0 {
-		return
-	}
-	// Poll TWINT with interrupts off until STOP or NACK so TWINT is cleared
-	// before the next START arrives (ATmega328P datasheet section 22.7.3).
-	mask := interrupt.Disable()
-	for spins := uint16(0); spins < 20000; spins++ {
-		if avr.TWCR.Get()&twcrTWINT == 0 {
-			continue
-		}
-		spins = 0
-		doHold, done := stepTWI()
-		if doHold {
-			interrupt.Restore(mask)
-			// Stretch SCL past the DUT spin timeout so it hits CPUReset, then
-			// shift 0x00 so TWI holds SDA low across reboot.
-			time.Sleep(60 * time.Millisecond)
-			avr.TWDR.Set(0x00)
-			avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
-			return
-		}
-		if done {
-			break
-		}
-	}
-	interrupt.Restore(mask)
+// nextReadByte returns the next byte to send to the controller.
+func nextReadByte() byte {
+	b := readReg(regPtr)
+	regPtr++
+	lastTxCount++
+	return b
 }
 
 func readByte() (byte, bool) {
 	for i := 0; i < idleSpins; i++ {
-		serviceTWI()
+		servicePeer()
 		if b, err := uart.ReadByte(); err == nil {
 			return b, true
 		}
@@ -200,24 +102,13 @@ func readByte() (byte, bool) {
 	return 0, false
 }
 
-func setFaultLow(hold bool) {
-	avr.PORTD.ClearBits(pinFault)
-	if hold {
-		avr.TWCR.Set(twcrTWINT)
-		avr.DDRD.SetBits(pinFault)
-	} else {
-		avr.DDRD.ClearBits(pinFault)
-		enableTWI()
-	}
-}
-
 func main() {
-	setFaultLow(false)
+	peerInit()
 	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
-	enableTWI()
+	enablePeer()
 
 	for {
-		serviceTWI()
+		servicePeer()
 		cmd, err := uart.ReadByte()
 		if err != nil {
 			continue
@@ -243,22 +134,20 @@ func main() {
 				break
 			}
 			if n == 0 {
-				enableTWI()
+				enablePeer()
 			} else {
 				dropAfter = n
 			}
 			uart.WriteByte('K')
 		case 'E':
-			enableTWI()
+			enablePeer()
 			uart.WriteByte('K')
 		case 'H':
 			holdNextRead = true
 			uart.WriteByte('K')
 		case 'R':
-			// Status 0xA0 covers both STOP and repeated START (ATmega328P
-			// datasheet section 22.7.4), so the count is unknown.
 			uart.WriteByte('R')
-			uart.WriteByte(0xFF)
+			uart.WriteByte(restartCount())
 		}
 	}
 }
