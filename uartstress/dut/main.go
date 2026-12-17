@@ -476,7 +476,7 @@ func soak(seconds int) {
 }
 
 func main() {
-	uart.Configure(machine.UARTConfig{BaudRate: 115200})
+	uart.Configure(linkPins(machine.UARTConfig{BaudRate: 115200}))
 	for {
 		println("READY")
 		for i := 0; i < 100; i++ {

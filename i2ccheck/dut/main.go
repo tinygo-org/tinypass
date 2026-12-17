@@ -62,7 +62,7 @@ func errText(err error) string {
 }
 
 func main() {
-	link.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	link.Configure(linkPins(machine.UARTConfig{BaudRate: ctrlBaud}))
 
 	for {
 		cmd := waitStart()

@@ -137,7 +137,7 @@ func stream() {
 func main() {
 	pinReader()
 	uart := link
-	uart.Configure(machine.UARTConfig{BaudRate: 115200})
+	uart.Configure(linkPins(machine.UARTConfig{BaudRate: 115200}))
 	flusher, _ := any(usb).(interface{ Flush() })
 
 	var (

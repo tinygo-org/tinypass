@@ -97,7 +97,7 @@ func testSleepPoll() {
 func testReconfigure() {
 	bad := 0
 	for i := 0; i < 20; i++ {
-		uart.Configure(machine.UARTConfig{BaudRate: 115200})
+		uart.Configure(linkPins(machine.UARTConfig{BaudRate: 115200}))
 		if !ping() {
 			bad++
 			recoverPeer()
@@ -116,7 +116,7 @@ func testReconfigure() {
 			recoverPeer()
 			continue
 		}
-		uart.Configure(machine.UARTConfig{BaudRate: b})
+		uart.Configure(linkPins(machine.UARTConfig{BaudRate: b}))
 		time.Sleep(10 * time.Millisecond)
 		ok := ping()
 		m, w := 0, 0

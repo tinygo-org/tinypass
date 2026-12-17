@@ -21,11 +21,13 @@ to a host PC over its USB serial port.
 
    3.3 V DUTs for the Pico peer:
 
-   | Signal | XIAO (SAMD21) | Feather M4 (SAMD51) | Pico peer |
-   | --- | --- | --- | --- |
-   | Control UART | `D6` TX, `D7` RX | `D1` TX, `D0` RX | `GP1` RX, `GP0` TX |
-   | I2C (`I2C0`) | `D4` SDA, `D5` SCL | `SDA`, `SCL` | `GP4` SDA, `GP5` SCL |
-   | Stuck bus | `D4` SDA | `SDA` | `GP7` (open drain) |
+   | Signal | XIAO (SAMD21) | Feather M4 (SAMD51) | Feather ESP32 V2 | Pico peer |
+   | --- | --- | --- | --- | --- |
+   | Control UART | `D6` TX, `D7` RX | `D1` TX, `D0` RX | `TX`, `RX` (`UART2`) | `GP1` RX, `GP0` TX |
+   | I2C (`I2C0`) | `D4` SDA, `D5` SCL | `SDA`, `SCL` | `SDA`, `SCL` | `GP4` SDA, `GP5` SCL |
+   | Stuck bus | `D4` SDA | `SDA` | `SDA` | `GP7` (open drain) |
+
+   The Feather ESP32 V2 DUT drives `IO2` high to power its I2C pull-ups.
 
    Check that both boards use the same logic level or add a level shifter.
 4. Flash each board. Disconnect `D0`/`D1` while flashing an Uno R3 or Nano R3

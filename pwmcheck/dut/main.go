@@ -45,7 +45,7 @@ func itoa64(v int64) string {
 }
 
 func main() {
-	link.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	link.Configure(linkPins(machine.UARTConfig{BaudRate: ctrlBaud}))
 	markerPin.Configure(machine.PinConfig{Mode: machine.PinOutput})
 	markerPin.Low()
 

@@ -15,7 +15,9 @@ peer port to see whether the DUT main loop still runs.
 
 `flood/` and `monitor/` use `machine.DefaultUART` for the link. On a board
 where that is not wired to the header, such as the Arduino Uno R4 WiFi, add a
-`link_<board>.go` with the board build tag to each of them.
+`link_<board>.go` with the board build tag to each of them. If that UART
+has no default pins on the header, `flood/` also sets them in `linkPins`, as
+`flood/link_adafruit_esp32_feather_v2.go` does.
 
 ## Setup
 

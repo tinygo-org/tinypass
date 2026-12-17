@@ -63,7 +63,7 @@ func errText(err error) string {
 }
 
 func main() {
-	link.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	link.Configure(linkPins(machine.UARTConfig{BaudRate: ctrlBaud}))
 	csPin.Configure(machine.PinConfig{Mode: machine.PinOutput})
 	csPin.High()
 
@@ -245,11 +245,11 @@ func runSuite() {
 					order = "lsb"
 				}
 				name := "mode" + utoa(uint32(mode)) + "-" + order
-				if err := spiBus.Configure(machine.SPIConfig{
+				if err := spiBus.Configure(spiPins(machine.SPIConfig{
 					Frequency: 250_000,
 					Mode:      mode,
 					LSBFirst:  lsb,
-				}); err != nil {
+				})); err != nil {
 					fail(name, err.Error())
 					continue
 				}
@@ -272,7 +272,7 @@ func runSuite() {
 	})
 
 	runGroup("txapi", func() {
-		if err := spiBus.Configure(machine.SPIConfig{Frequency: 250_000, Mode: 0}); err != nil {
+		if err := spiBus.Configure(spiPins(machine.SPIConfig{Frequency: 250_000, Mode: 0})); err != nil {
 			fail("txapi-cfg", err.Error())
 			return
 		}
@@ -379,7 +379,7 @@ func runSuite() {
 			println("# setbaud skipped (SetBaudRate not supported)")
 			return
 		}
-		if err := spiBus.Configure(machine.SPIConfig{Frequency: 250_000, Mode: 0}); err != nil {
+		if err := spiBus.Configure(spiPins(machine.SPIConfig{Frequency: 250_000, Mode: 0})); err != nil {
 			fail("setbaud-cfg", err.Error())
 			return
 		}
@@ -404,7 +404,7 @@ func runSuite() {
 	runGroup("rates", func() {
 		var maxOK uint32
 		for _, rate := range []uint32{250_000, 500_000, 1_000_000, 2_000_000} {
-			if err := spiBus.Configure(machine.SPIConfig{Frequency: rate, Mode: 0}); err != nil {
+			if err := spiBus.Configure(spiPins(machine.SPIConfig{Frequency: rate, Mode: 0})); err != nil {
 				println("# rate " + utoa(rate) + " configure err: " + err.Error())
 				continue
 			}
@@ -439,7 +439,7 @@ func runSuite() {
 				println("# " + tc.name + " skipped (GetBaudRate not supported)")
 				continue
 			}
-			if err := spiBus.Configure(machine.SPIConfig{Frequency: tc.req, Mode: 0}); err != nil {
+			if err := spiBus.Configure(spiPins(machine.SPIConfig{Frequency: tc.req, Mode: 0})); err != nil {
 				fail(tc.name, err.Error())
 				continue
 			}
