@@ -16,6 +16,13 @@ serial port.
    | Control UART | `D1` TX, `D0` RX | `D0` RX, `D1` TX | `GP1` RX, `GP0` TX |
    | SPI | `D13` SCK, `D11` SDO, `D12` SDI, `D10` CS | `D13` SCK, `D11` MOSI, `D12` MISO, `D10` SS | `GP18` SCK, `GP19` MOSI, `GP16` MISO, `GP17` CS |
 
+   Feather ESP32 V2 DUT for the Pico peer:
+
+   | Signal | Feather ESP32 V2 | Pico peer |
+   | --- | --- | --- |
+   | Control UART | `TX`, `RX` (`UART2`) | `GP1` RX, `GP0` TX |
+   | SPI (`SPI2`) | `SCK`, `MO` SDO, `MI` SDI, `33` CS | `GP18` SCK, `GP19` MOSI, `GP16` MISO, `GP17` CS |
+
    Check that both boards use the same logic level or add a level shifter.
 3. Flash each board. Disconnect `D0`/`D1` while flashing an Uno R3 or Nano R3
    peer because its USB bridge shares those pins.

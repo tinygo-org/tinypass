@@ -12,7 +12,9 @@ The DUT reports results to a host PC over its USB serial port.
    different ports. Boards with a USB console work as they are. On a board
    whose `DefaultUART` is the console, such as the Arduino Uno R4 WiFi, add a
    `dut/link_<board>.go` with the board build tag that picks another UART
-   (see `link_arduino_uno_r4_wifi.go`).
+   (see `link_arduino_uno_r4_wifi.go`). If that UART has no default pins on
+   the header, the file also sets them in `linkPins` (see
+   `link_adafruit_esp32_feather_v2.go`).
 2. Pick a peer with a UART. `peer/` uses the UART in `peer/link.go`, which is
    `machine.DefaultUART`. A board whose console is that UART works too,
    because the peer never prints. On a board where `DefaultUART` is not wired

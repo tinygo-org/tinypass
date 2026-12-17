@@ -16,6 +16,14 @@ together. The device under test (DUT) runs `dut/` and a peer (ATmega328P Uno R3
    | PWM output | `D3` (primary) or `D9` (secondary) | `D8` (Timer1 `ICP1`) | `GP2` |
    | `Set` marker | `D4` | `D2` | `GP6` |
 
+   Feather ESP32 V2 DUT for the Pico peer:
+
+   | Signal | Feather ESP32 V2 | Pico peer |
+   | --- | --- | --- |
+   | Control UART | `TX`, `RX` (`UART2`) | `GP1` RX, `GP0` TX |
+   | PWM output | `A0` (`PWM0`, primary) or `A1` (`PWM1`, secondary) | `GP2` |
+   | `Set` marker | `27` | `GP6` |
+
    Check that both boards use the same logic level or add a level shifter.
 3. Flash each board. Disconnect `D0`/`D1` while flashing an Uno R3 or Nano R3
    peer because its USB bridge shares those pins.
