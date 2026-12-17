@@ -20,8 +20,9 @@ import (
 	"time"
 )
 
-// Spin count before a stalled command is abandoned, roughly 100 ms.
-const idleSpins = 40000
+// A stalled command is abandoned after this long. A spin count was 3.8 ms on
+// an RP2040, shorter than the gap between echo chunks at 9600 baud.
+const idleTimeout = 100 * time.Millisecond
 
 var uart = link
 
@@ -30,12 +31,18 @@ func pattern(i uint32, seed byte) byte {
 }
 
 func readByte() (byte, bool) {
-	for i := 0; i < idleSpins; i++ {
+	if b, err := uart.ReadByte(); err == nil {
+		return b, true
+	}
+	start := time.Now()
+	for i := 1; ; i++ {
 		if b, err := uart.ReadByte(); err == nil {
 			return b, true
 		}
+		if i%256 == 0 && time.Since(start) > idleTimeout {
+			return 0, false
+		}
 	}
-	return 0, false
 }
 
 func readU32() (uint32, bool) {
