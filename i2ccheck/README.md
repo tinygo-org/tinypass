@@ -77,6 +77,7 @@ target events at address `0x42`.
 | `D` n8 | Disable TWI after `n` data bytes of the next write (`0` re-enables). Reply `K`. |
 | `E` | Re-enable TWI target cleanly. Reply `K`. |
 | `H` | Stretch SCL and shift `0x00` on the next read for the DUT reset test. Reply `K`. |
+| `T` n8 | Stretch SCL for `n` × 10 ms before the first byte of the next read. Reply `K`. |
 | `R` | Reply `'R'`, repeated START count of the last transfer, or `0xFF` if unknown. |
 
 Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
@@ -91,6 +92,7 @@ Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 | `400khz` | Same checks at 400 kHz. |
 | `stuckbus` | Peer pulls SDA low on `D7`; `Configure` returns an error without hanging, then succeeds and reads after release. |
 | `busdrop` | Peer drops off the bus mid-write; `WriteRegister` returns an error and the next `ReadRegister` recovers. |
+| `stretch` | Peer stretches SCL for 1 s after the read address. `ReadRegister` returns an error before the stretch ends, and the next `ReadRegister` recovers. |
 | `reset-recovery` | With `-reset`, DUT resets mid-read via `machine.CPUReset` and `Configure` clears the bus after reboot. |
 
 ## Failure modes
@@ -105,6 +107,7 @@ Target register map at `0x42`: `0x00..0x0F` fixed ID bytes (`0xA0..0xAF`),
 | `400k` fails while `100k` passes | Pull-ups are too weak (add external 4.7 kΩ resistors) or 400 kHz bitrate settings are wrong. |
 | `stuck-detect` hangs or succeeds | `Configure` does not check SDA before enabling IIC or does not fail when SDA stays low after 9 clocks. |
 | `busdrop-recover` fails | Error path did not reset the peripheral or clear status flags. |
+| `stretch-timeout` fails after about 1000 ms | A wait for the target has no timeout, so the driver hangs while SCL is held low. |
 
 ## Peer limits
 

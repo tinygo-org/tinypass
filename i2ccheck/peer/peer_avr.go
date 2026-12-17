@@ -23,6 +23,8 @@ const (
 	pinFault = 1 << 7
 )
 
+var stretchNow bool
+
 func peerInit() {
 	setFaultLow(false)
 }
@@ -64,7 +66,11 @@ func stepTWI() (doHold, done bool) {
 		return false, true
 
 	case 0xA8, 0xB0:
-		// SLA+R received, ACK returned.
+		// SLA+R received, ACK returned. TWI stretches SCL until TWINT is cleared.
+		if stretchTicks > 0 {
+			stretchNow = true
+			return false, true
+		}
 		lastTxCount = 0
 		lastTxNack = 0
 		avr.TWDR.Set(nextReadByte())
@@ -130,6 +136,15 @@ func servicePeer() {
 		}
 	}
 	interrupt.Restore(mask)
+	if stretchNow {
+		stretchNow = false
+		time.Sleep(time.Duration(stretchTicks) * 10 * time.Millisecond)
+		stretchTicks = 0
+		lastTxCount = 0
+		lastTxNack = 0
+		avr.TWDR.Set(nextReadByte())
+		avr.TWCR.Set(twcrTWINT | twcrTWEA | twcrTWEN)
+	}
 }
 
 func setFaultLow(hold bool) {

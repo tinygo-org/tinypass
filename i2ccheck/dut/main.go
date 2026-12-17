@@ -371,6 +371,51 @@ func runSuite() {
 			fail("busdrop-recover", "got "+hexByte(buf[0])+".."+hexByte(buf[3]))
 		}
 	})
+	runGroup("stretch", runStretch)
+}
+
+const (
+	stretchTicks = 100 // peer stretches SCL for 1 s, in 10 ms units
+)
+
+func readIDOK(name string) {
+	var buf [4]byte
+	if err := i2cBus.ReadRegister(peerAddr, regID, buf[:]); err != nil {
+		fail(name, err.Error())
+		return
+	}
+	if buf[0] == idByte(0) && buf[3] == idByte(3) {
+		pass(name, "ok")
+	} else {
+		fail(name, "got "+hexByte(buf[0])+".."+hexByte(buf[3]))
+	}
+}
+
+func runStretch() {
+	if err := i2cBus.Configure(machine.I2CConfig{Frequency: 100_000}); err != nil {
+		fail("stretch", "configure: "+err.Error())
+		return
+	}
+	if !peerCmdOK('T', stretchTicks) {
+		fail("stretch", "peer cmd failed")
+		return
+	}
+	println("# peer stretches SCL for " + utoa(stretchTicks*10) + "ms after the read address")
+	start := time.Now()
+	var buf [4]byte
+	err := i2cBus.ReadRegister(peerAddr, regID, buf[:])
+	ms := time.Since(start).Milliseconds()
+	time.Sleep(stretchTicks*10*time.Millisecond + 200*time.Millisecond - time.Since(start))
+	_ = peerCmdOK('E')
+	switch {
+	case err != nil && ms < stretchTicks*10:
+		pass("stretch-timeout", err.Error()+" after "+itoa64(ms)+"ms")
+	case err != nil:
+		fail("stretch-timeout", err.Error()+" only after "+itoa64(ms)+"ms")
+	default:
+		fail("stretch-timeout", "returned nil after "+itoa64(ms)+"ms, want an error before the stretch ends")
+	}
+	readIDOK("stretch-recover")
 }
 
 func runResetTrigger() {
