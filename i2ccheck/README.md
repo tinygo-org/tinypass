@@ -44,11 +44,16 @@ to a host PC over its USB serial port.
 5. Run the host program:
 
    ```
-   go run ./i2ccheck -port <dut-usb-port> [-timeout 2m] [-reset]
+   go run ./i2ccheck -port <dut-usb-port> [-timeout 2m] [-reset] [-esp32-reset]
    ```
 
    Pass `-reset` to also run the `CPUReset` bus recovery test after the main
    suite.
+
+   Pass `-esp32-reset` for a Feather ESP32 V2 DUT. The host resets the board
+   through RTS and then keeps DTR and RTS deasserted. With both lines asserted
+   the board reset itself during the stretch test. Do not use it with native
+   USB DUTs, since TinyGo USB CDC sends nothing while DTR is low.
 
 ## Output
 
