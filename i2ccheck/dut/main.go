@@ -372,10 +372,12 @@ func runSuite() {
 		}
 	})
 	runGroup("stretch", runStretch)
+	runGroup("busy", runBusBusy)
 }
 
 const (
 	stretchTicks = 100 // peer stretches SCL for 1 s, in 10 ms units
+	busyMs       = 50
 )
 
 func readIDOK(name string) {
@@ -416,6 +418,35 @@ func runStretch() {
 		fail("stretch-timeout", "returned nil after "+itoa64(ms)+"ms, want an error before the stretch ends")
 	}
 	readIDOK("stretch-recover")
+}
+
+func runBusBusy() {
+	if err := i2cBus.Configure(machine.I2CConfig{Frequency: 100_000}); err != nil {
+		fail("busy", "configure: "+err.Error())
+		return
+	}
+	if !peerCmdOK('B', busyMs) {
+		fail("busy", "peer cmd failed")
+		return
+	}
+	time.Sleep(2 * time.Millisecond)
+	start := time.Now()
+	var buf [4]byte
+	err := i2cBus.ReadRegister(peerAddr, regID, buf[:])
+	ms := time.Since(start).Milliseconds()
+	time.Sleep(busyMs*time.Millisecond + 50*time.Millisecond - time.Since(start))
+	idOK := buf[0] == idByte(0) && buf[3] == idByte(3)
+	switch {
+	case ms >= 1000:
+		fail("busy-wait", "returned after "+itoa64(ms)+"ms, err="+errText(err))
+	case err != nil:
+		pass("busy-wait", err.Error()+" after "+itoa64(ms)+"ms")
+	case idOK:
+		pass("busy-wait", "waited "+itoa64(ms)+"ms for STOP")
+	default:
+		fail("busy-wait", "returned nil with "+hexByte(buf[0])+".."+hexByte(buf[3])+" while another controller held the bus")
+	}
+	readIDOK("busy-recover")
 }
 
 func runResetTrigger() {

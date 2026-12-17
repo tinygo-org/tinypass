@@ -158,3 +158,24 @@ func setFaultLow(hold bool) {
 		enablePeer()
 	}
 }
+
+// holdBusBusy acts as another controller that owns the bus. It sends a START,
+// holds SCL low for ms milliseconds, then sends a STOP.
+func holdBusBusy(ms uint8) {
+	sda, scl := machine.GP4, machine.GP5
+	release := machine.PinConfig{Mode: machine.PinInputPullup}
+	drive := machine.PinConfig{Mode: machine.PinOutput}
+	disableI2C()
+	sda.Configure(release)
+	scl.Configure(release)
+	busyWait(20 * time.Microsecond)
+	sda.Configure(drive)
+	busyWait(20 * time.Microsecond)
+	scl.Configure(drive)
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+	scl.Configure(release)
+	busyWait(20 * time.Microsecond)
+	sda.Configure(release)
+	busyWait(20 * time.Microsecond)
+	enablePeer()
+}
