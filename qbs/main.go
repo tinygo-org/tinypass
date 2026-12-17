@@ -17,6 +17,7 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"math"
@@ -168,12 +169,24 @@ type options struct {
 	scheduler string
 	// gc overrides the garbage collector the programs are built with.
 	gc string
+	// volumeTimeout is the tinygo flash flag for the UF2 drive wait.
+	volumeTimeout string
+}
+
+// volumeTimeoutFlag returns -volume-timeout, or -timeout for TinyGo before
+// tinygo-org/tinygo#6829.
+func volumeTimeoutFlag(tinygo string) string {
+	out, _ := exec.Command(tinygo, "help").CombinedOutput()
+	if bytes.Contains(out, []byte("-volume-timeout")) {
+		return "-volume-timeout"
+	}
+	return "-timeout"
 }
 
 // flash returns skip with a reason when the program does not fit on the target.
 // It waits up to 90 seconds for the drive of a UF2 bootloader to be mounted.
 func flash(o options, dir string) (skip string, err error) {
-	args := []string{"flash", "-target", o.target, "-timeout", "90s"}
+	args := []string{"flash", "-target", o.target, o.volumeTimeout, "90s"}
 	if o.serial != "" {
 		args = append(args, "-serial", o.serial)
 	}
@@ -506,7 +519,7 @@ func main() {
 
 	_, file, _, _ := runtime.Caller(0)
 	here := filepath.Dir(file)
-	o := options{tinygo: *tinygo, target: *target, port: *port, flashPort: flashPort, pathPrepend: *pathPrepend, serial: *serial, noInput: *noInput, pty: *usePTY, scheduler: *scheduler, gc: *gcFlag}
+	o := options{tinygo: *tinygo, target: *target, port: *port, flashPort: flashPort, pathPrepend: *pathPrepend, serial: *serial, noInput: *noInput, pty: *usePTY, scheduler: *scheduler, gc: *gcFlag, volumeTimeout: volumeTimeoutFlag(*tinygo)}
 
 	fmt.Printf("port %s, target %s\n", *port, *target)
 	counts := map[string]int{}
