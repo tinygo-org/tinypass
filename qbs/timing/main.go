@@ -14,6 +14,7 @@ func main() {
 	dev.Main("timing", []dev.Test{
 		{Name: "sleep-100ms", Run: sleep100},
 		{Name: "sleep-1ms", Run: sleep1},
+		{Name: "sleep-short", Run: sleepShort},
 		{Name: "monotonic", Run: monotonic},
 		{Name: "busy-loop", Run: busyLoop},
 		{Name: "clock-rate", Run: clockRate},
@@ -56,6 +57,54 @@ func sleep1(t *dev.T) {
 	if d > time.Second {
 		t.Fail("100 sleeps of 1ms took " + d.String())
 	}
+}
+
+// sleepShort checks that short sleeps do not return early and do not take far
+// longer than asked.
+func sleepShort(t *dev.T) {
+	res := clockStep()
+	t.Val("clock_step_us", strconv.Itoa(int(res.Microseconds())))
+	for _, d := range []time.Duration{100 * time.Microsecond, 300 * time.Microsecond, time.Millisecond} {
+		var min, max time.Duration
+		for i := 0; i < 50; i++ {
+			start := time.Now()
+			time.Sleep(d)
+			e := time.Since(start)
+			if i == 0 || e < min {
+				min = e
+			}
+			if e > max {
+				max = e
+			}
+		}
+		name := strconv.Itoa(int(d.Microseconds())) + "us"
+		t.Val(name+"_min_us", strconv.Itoa(int(min.Microseconds())))
+		t.Val(name+"_max_us", strconv.Itoa(int(max.Microseconds())))
+		if min < d-res {
+			t.Fail("a " + d.String() + " sleep returned after " + min.String())
+		}
+		if max > 2*d+250*time.Microsecond {
+			t.Fail("a " + d.String() + " sleep took " + max.String())
+		}
+	}
+}
+
+// clockStep returns the largest step of time.Now seen over a few changes.
+func clockStep() time.Duration {
+	var step time.Duration
+	prev := time.Now()
+	for i := 0; i < 5; i++ {
+		var now time.Time
+		for {
+			now = time.Now()
+			if now != prev {
+				break
+			}
+		}
+		step = max(step, now.Sub(prev))
+		prev = now
+	}
+	return step
 }
 
 func monotonic(t *dev.T) {
