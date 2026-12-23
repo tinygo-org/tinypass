@@ -33,6 +33,10 @@ or a USB console that hangs when the host stops reading.
 - [i2scheck](i2scheck/README.md): a board wired to a Pico that captures or
   drives the I2S bus. Checks clock rates, stereo and mono data, channel order,
   receive mode, external clock, bit alignment, data formats and streaming.
+- [gpiocheck](gpiocheck/README.md): a board wired to a peer that drives pulses
+  and times edge responses. Checks rising, falling and toggle interrupts,
+  disabling, reconfiguring, dual channels, shared channel conflicts, latency,
+  short pulses and load with UART and console traffic.
 
 Each directory has its own README with the wiring, flash commands and flags.
 
