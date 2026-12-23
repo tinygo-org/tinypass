@@ -16,14 +16,13 @@ package main
 
 import (
 	"device/avr"
-	"machine"
 	"runtime/interrupt"
+
+	"github.com/tinygo-org/tinypass/internal/peer"
 )
 
 const (
-	ctrlBaud  = 115200
-	idleSpins = 40000
-	maxBuf    = 64
+	maxBuf = 64
 
 	// SPI register bits (ATmega328P datasheet section 19.5).
 	spcrSPE  = 1 << 6
@@ -44,52 +43,12 @@ const (
 )
 
 var (
-	uart  = machine.DefaultUART
 	txBuf [maxBuf + 1]byte
 	rxBuf [maxBuf]byte
 )
 
 func pattern(i uint16, seed byte) byte {
 	return byte(i*167+(i>>8)*13) + seed
-}
-
-func readByte() (byte, bool) {
-	for i := 0; i < idleSpins; i++ {
-		if b, err := uart.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
-func readU16() (uint16, bool) {
-	b0, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	b1, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	return uint16(b0) | uint16(b1)<<8, true
-}
-
-func writeU16(v uint16) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-}
-
-func writeU32(v uint32) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-	uart.WriteByte(byte(v >> 16))
-	uart.WriteByte(byte(v >> 24))
-}
-
-func readTCNT1() uint16 {
-	lo := avr.TCNT1L.Get()
-	hi := avr.TCNT1H.Get()
-	return uint16(lo) | uint16(hi)<<8
 }
 
 func runTargetTransfer(mode, lsb uint8, count uint16, rxSeed, txSeed byte) {
@@ -122,16 +81,16 @@ func runTargetTransfer(mode, lsb uint8, count uint16, rxSeed, txSeed byte) {
 	avr.SPCR.Set(spcr)
 	avr.SPDR.Set(txBuf[0])
 
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	var waited uint32
 	for avr.PINB.Get()&pinSS != 0 {
 		waited++
 		if waited > 500000 {
 			avr.SPCR.Set(0)
-			uart.WriteByte('X')
-			writeU16(0)
-			writeU16(0)
+			peer.WriteByte('X')
+			peer.WriteU16(0)
+			peer.WriteU16(0)
 			return
 		}
 	}
@@ -186,9 +145,9 @@ func runTargetTransfer(mode, lsb uint8, count uint16, rxSeed, txSeed byte) {
 		}
 	}
 
-	uart.WriteByte('X')
-	writeU16(got)
-	writeU16(wrong)
+	peer.WriteByte('X')
+	peer.WriteU16(got)
+	peer.WriteU16(wrong)
 }
 
 func measureSCK() {
@@ -202,15 +161,15 @@ func measureSCK() {
 	avr.TCNT1L.Set(0)
 	avr.TIFR1.Set(tifr1TOV1)
 
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	var waited uint32
 	for avr.PINB.Get()&pinSS != 0 {
 		waited++
 		if waited > 500000 {
-			uart.WriteByte('R')
-			writeU32(0)
-			writeU32(0)
+			peer.WriteByte('R')
+			peer.WriteU32(0)
+			peer.WriteU32(0)
 			return
 		}
 	}
@@ -252,7 +211,7 @@ func measureSCK() {
 			}
 		}
 	}
-	firstT = readTCNT1()
+	firstT = peer.ReadTCNT1()
 	firstOvf = ovf
 	if avr.TIFR1.Get()&tifr1TOV1 != 0 {
 		avr.TIFR1.Set(tifr1TOV1)
@@ -290,7 +249,7 @@ func measureSCK() {
 		}
 		edges++
 	}
-	lastT = readTCNT1()
+	lastT = peer.ReadTCNT1()
 	lastOvf = ovf
 	if avr.TIFR1.Get()&tifr1TOV1 != 0 {
 		avr.TIFR1.Set(tifr1TOV1)
@@ -318,46 +277,46 @@ done:
 		lastTS := uint32(lastOvf)<<16 | uint32(lastT)
 		ticks = lastTS - firstTS
 	}
-	uart.WriteByte('R')
-	writeU32(uint32(edges))
-	writeU32(ticks)
+	peer.WriteByte('R')
+	peer.WriteU32(uint32(edges))
+	peer.WriteU32(ticks)
 }
 
 func main() {
-	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	peer.Configure()
 
 	for {
-		cmd, err := uart.ReadByte()
+		cmd, err := peer.UART.ReadByte()
 		if err != nil {
 			continue
 		}
 		switch cmd {
 		case 'P':
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'X':
-			mode, ok := readByte()
+			mode, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
-			lsb, ok := readByte()
+			lsb, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
-			count, ok := readU16()
+			count, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			rxSeed, ok := readByte()
+			rxSeed, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
-			txSeed, ok := readByte()
+			txSeed, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
 			runTargetTransfer(mode, lsb, count, rxSeed, txSeed)
 		case 'R':
-			_, ok := readU16()
+			_, ok := peer.ReadU16()
 			if !ok {
 				break
 			}

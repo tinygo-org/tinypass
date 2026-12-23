@@ -7,6 +7,8 @@ package main
 import (
 	"machine"
 	"time"
+
+	"github.com/tinygo-org/tinypass/internal/dut"
 )
 
 type pwmPeripheral interface {
@@ -17,123 +19,19 @@ type pwmPeripheral interface {
 	SetInverting(uint8, bool)
 }
 
-const (
-	ctrlBaud = 115200
-	// Peer Timer1 runs at 16 MHz (16 ticks per microsecond).
-	peerTicksPerUS = 16
-)
-
-func utoa(v uint32) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [10]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	return string(buf[i:])
-}
-
-func itoa64(v int64) string {
-	if v < 0 {
-		return "-" + utoa(uint32(-v))
-	}
-	return utoa(uint32(v))
-}
+// Peer Timer1 runs at 16 MHz (16 ticks per microsecond).
+const peerTicksPerUS = 16
 
 func main() {
-	link.Configure(linkPins(machine.UARTConfig{BaudRate: ctrlBaud}))
+	dut.ConfigureLink(dut.CtrlBaud)
 	markerPin.Configure(machine.PinConfig{Mode: machine.PinOutput})
 	markerPin.Low()
 
 	for {
-		cmd := waitStart()
+		cmd := dut.WaitStart('g', '2')
 		runSuite(cmd == '2')
 		println("DONE")
 	}
-}
-
-func waitStart() byte {
-	next := time.Now()
-	for {
-		if b, err := machine.Serial.ReadByte(); err == nil {
-			if b == 'g' || b == '2' {
-				return b
-			}
-		}
-		if !time.Now().Before(next) {
-			println("READY")
-			next = time.Now().Add(time.Second)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func drainLink() {
-	for link.Buffered() > 0 {
-		link.ReadByte()
-	}
-}
-
-func readLinkByte(timeout time.Duration) (byte, bool) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if b, err := link.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
-func readLinkBytes(buf []byte, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for i := range buf {
-		for {
-			if b, err := link.ReadByte(); err == nil {
-				buf[i] = b
-				break
-			}
-			if !time.Now().Before(deadline) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func getU16(b []byte) uint16 {
-	return uint16(b[0]) | uint16(b[1])<<8
-}
-
-func getU32(b []byte) uint32 {
-	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
-}
-
-func putU16(v uint16) {
-	link.WriteByte(byte(v))
-	link.WriteByte(byte(v >> 8))
-}
-
-func putU32(v uint32) {
-	link.WriteByte(byte(v))
-	link.WriteByte(byte(v >> 8))
-	link.WriteByte(byte(v >> 16))
-	link.WriteByte(byte(v >> 24))
-}
-
-func pingPeer() bool {
-	for attempt := 0; attempt < 5; attempt++ {
-		drainLink()
-		link.WriteByte('P')
-		if b, ok := readLinkByte(200 * time.Millisecond); ok && b == 'K' {
-			return true
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return false
 }
 
 type measurement struct {
@@ -146,23 +44,23 @@ type measurement struct {
 }
 
 func startMeasure(windowMs uint16) {
-	drainLink()
-	link.WriteByte('M')
-	putU16(windowMs)
+	dut.DrainLink()
+	dut.WriteLinkByte('M')
+	dut.PutU16(windowMs)
 }
 
 func finishMeasure(windowMs uint16) (measurement, bool) {
 	var buf [22]byte
 	timeout := time.Duration(windowMs)*time.Millisecond + 500*time.Millisecond
-	if !readLinkBytes(buf[:], timeout) || buf[0] != 'M' {
+	if !dut.ReadLinkBytes(buf[:], timeout) || buf[0] != 'M' {
 		return measurement{}, false
 	}
 	return measurement{
-		edges:     getU32(buf[1:5]),
-		period:    getU32(buf[5:9]),
-		high:      getU32(buf[9:13]),
-		minPeriod: getU32(buf[13:17]),
-		maxPeriod: getU32(buf[17:21]),
+		edges:     dut.GetU32(buf[1:5]),
+		period:    dut.GetU32(buf[5:9]),
+		high:      dut.GetU32(buf[9:13]),
+		minPeriod: dut.GetU32(buf[13:17]),
+		maxPeriod: dut.GetU32(buf[17:21]),
 		level:     buf[21],
 	}, true
 }
@@ -198,25 +96,6 @@ func configurePWM(pwm pwmPeripheral, pin machine.Pin, periodNS uint64) (uint8, e
 	return pwm.Channel(pin)
 }
 
-func runGroup(name string, fn func()) {
-	println("RUN " + name)
-	start := time.Now()
-	fn()
-	println("END " + name + " " + itoa64(time.Since(start).Milliseconds()) + "ms")
-}
-
-func pass(name, detail string) {
-	println("PASS " + name + " " + detail)
-}
-
-func fail(name, detail string) {
-	println("FAIL " + name + " " + detail)
-}
-
-func skip(name, detail string) {
-	println("SKIP " + name + " " + detail)
-}
-
 func runSuite(useSecondary bool) {
 	pwm := pwmPrimary
 	pin := pwmPrimaryPin
@@ -229,12 +108,12 @@ func runSuite(useSecondary bool) {
 	println("# pwm=" + label)
 
 	peerOK := false
-	runGroup("ping", func() {
-		if pingPeer() {
+	dut.RunGroup("ping", func() {
+		if dut.PingPeer() {
 			peerOK = true
-			pass("ping", "ok")
+			dut.Pass("ping", "ok")
 		} else {
-			fail("ping", "no peer reply")
+			dut.Fail("ping", "no peer reply")
 		}
 	})
 	if !peerOK {
@@ -244,56 +123,56 @@ func runSuite(useSecondary bool) {
 	const period1kHz uint64 = 1_000_000
 	ch, err := configurePWM(pwm, pin, period1kHz)
 	if err != nil {
-		fail("configure", err.Error())
+		dut.Fail("configure", err.Error())
 		return
 	}
 
-	runGroup("duty", func() {
+	dut.RunGroup("duty", func() {
 		top := pwm.Top()
 		for _, pct := range []uint32{25, 50, 75} {
 			pwm.Set(ch, top*pct/100)
 			time.Sleep(10 * time.Millisecond)
 			m, ok := measure(50)
-			name := "duty-" + utoa(pct)
+			name := "duty-" + dut.Utoa(pct)
 			if !ok {
-				fail(name, "peer timeout")
+				dut.Fail(name, "peer timeout")
 				continue
 			}
 			expP := expectedTicks(period1kHz)
 			expH := expP * pct / 100
-			detail := "period=" + utoa(m.period) + "(exp " + utoa(expP) + ") high=" + utoa(m.high) + "(exp " + utoa(expH) + ") edges=" + utoa(m.edges)
+			detail := "period=" + dut.Utoa(m.period) + "(exp " + dut.Utoa(expP) + ") high=" + dut.Utoa(m.high) + "(exp " + dut.Utoa(expH) + ") edges=" + dut.Utoa(m.edges)
 			if m.edges >= 4 && absDiff(m.period, expP) <= tolerance(expP) && absDiff(m.high, expH) <= tolerance(expP) {
-				pass(name, detail)
+				dut.Pass(name, detail)
 			} else {
-				fail(name, detail)
+				dut.Fail(name, detail)
 			}
 		}
 	})
 
-	runGroup("extremes", func() {
+	dut.RunGroup("extremes", func() {
 		top := pwm.Top()
 		pwm.Set(ch, 0)
 		time.Sleep(10 * time.Millisecond)
 		if m, ok := measure(150); !ok {
-			fail("duty-0", "peer timeout")
+			dut.Fail("duty-0", "peer timeout")
 		} else if m.edges == 0 && m.level == 0 {
-			pass("duty-0", "edges=0 level=0")
+			dut.Pass("duty-0", "edges=0 level=0")
 		} else {
-			fail("duty-0", "edges="+utoa(m.edges)+" level="+utoa(uint32(m.level)))
+			dut.Fail("duty-0", "edges="+dut.Utoa(m.edges)+" level="+dut.Utoa(uint32(m.level)))
 		}
 
 		pwm.Set(ch, top)
 		time.Sleep(10 * time.Millisecond)
 		if m, ok := measure(150); !ok {
-			fail("duty-100", "peer timeout")
+			dut.Fail("duty-100", "peer timeout")
 		} else if m.edges == 0 && m.level == 1 {
-			pass("duty-100", "edges=0 level=1")
+			dut.Pass("duty-100", "edges=0 level=1")
 		} else {
-			fail("duty-100", "edges="+utoa(m.edges)+" level="+utoa(uint32(m.level)))
+			dut.Fail("duty-100", "edges="+dut.Utoa(m.edges)+" level="+dut.Utoa(uint32(m.level)))
 		}
 	})
 
-	runGroup("inverting", func() {
+	dut.RunGroup("inverting", func() {
 		top := pwm.Top()
 		pwm.SetInverting(ch, true)
 
@@ -302,37 +181,37 @@ func runSuite(useSecondary bool) {
 		expP := expectedTicks(period1kHz)
 		expH := expP * 3 / 4
 		if m, ok := measure(50); !ok {
-			fail("inv-25", "peer timeout")
+			dut.Fail("inv-25", "peer timeout")
 		} else if m.edges >= 4 && absDiff(m.period, expP) <= tolerance(expP) && absDiff(m.high, expH) <= tolerance(expP) {
-			pass("inv-25", "period="+utoa(m.period)+" high="+utoa(m.high)+"(exp "+utoa(expH)+")")
+			dut.Pass("inv-25", "period="+dut.Utoa(m.period)+" high="+dut.Utoa(m.high)+"(exp "+dut.Utoa(expH)+")")
 		} else {
-			fail("inv-25", "period="+utoa(m.period)+" high="+utoa(m.high)+"(exp "+utoa(expH)+") edges="+utoa(m.edges))
+			dut.Fail("inv-25", "period="+dut.Utoa(m.period)+" high="+dut.Utoa(m.high)+"(exp "+dut.Utoa(expH)+") edges="+dut.Utoa(m.edges))
 		}
 
 		pwm.Set(ch, 0)
 		time.Sleep(10 * time.Millisecond)
 		if m, ok := measure(150); !ok {
-			fail("inv-0", "peer timeout")
+			dut.Fail("inv-0", "peer timeout")
 		} else if m.edges == 0 && m.level == 1 {
-			pass("inv-0", "edges=0 level=1")
+			dut.Pass("inv-0", "edges=0 level=1")
 		} else {
-			fail("inv-0", "edges="+utoa(m.edges)+" level="+utoa(uint32(m.level)))
+			dut.Fail("inv-0", "edges="+dut.Utoa(m.edges)+" level="+dut.Utoa(uint32(m.level)))
 		}
 
 		pwm.Set(ch, top)
 		time.Sleep(10 * time.Millisecond)
 		if m, ok := measure(150); !ok {
-			fail("inv-100", "peer timeout")
+			dut.Fail("inv-100", "peer timeout")
 		} else if m.edges == 0 && m.level == 0 {
-			pass("inv-100", "edges=0 level=0")
+			dut.Pass("inv-100", "edges=0 level=0")
 		} else {
-			fail("inv-100", "edges="+utoa(m.edges)+" level="+utoa(uint32(m.level)))
+			dut.Fail("inv-100", "edges="+dut.Utoa(m.edges)+" level="+dut.Utoa(uint32(m.level)))
 		}
 
 		pwm.SetInverting(ch, false)
 	})
 
-	runGroup("freqs", func() {
+	dut.RunGroup("freqs", func() {
 		tests := []struct {
 			name     string
 			periodNS uint64
@@ -346,37 +225,37 @@ func runSuite(useSecondary bool) {
 			var err error
 			ch, err = configurePWM(pwm, pin, tc.periodNS)
 			if err != nil {
-				fail("freq-"+tc.name, err.Error())
+				dut.Fail("freq-"+tc.name, err.Error())
 				continue
 			}
 			pwm.Set(ch, pwm.Top()/2)
 			time.Sleep(25 * time.Millisecond)
 			m, ok := measure(tc.windowMs)
 			if !ok {
-				fail("freq-"+tc.name, "peer timeout")
+				dut.Fail("freq-"+tc.name, "peer timeout")
 				continue
 			}
 			expP := expectedTicks(tc.periodNS)
 			expH := expP / 2
-			detail := "period=" + utoa(m.period) + "(exp " + utoa(expP) + ") high=" + utoa(m.high) + "(exp " + utoa(expH) + ") edges=" + utoa(m.edges)
+			detail := "period=" + dut.Utoa(m.period) + "(exp " + dut.Utoa(expP) + ") high=" + dut.Utoa(m.high) + "(exp " + dut.Utoa(expH) + ") edges=" + dut.Utoa(m.edges)
 			if m.edges >= 4 && absDiff(m.period, expP) <= tolerance(expP) && absDiff(m.high, expH) <= tolerance(expP) {
-				pass("freq-"+tc.name, detail)
+				dut.Pass("freq-"+tc.name, detail)
 			} else {
-				fail("freq-"+tc.name, detail)
+				dut.Fail("freq-"+tc.name, detail)
 			}
 		}
 	})
 
-	runGroup("setperiod", func() {
+	dut.RunGroup("setperiod", func() {
 		sp, ok := pwm.(interface{ SetPeriod(uint64) error })
 		if !ok {
-			skip("setperiod", "driver has no SetPeriod")
+			dut.Skip("setperiod", "driver has no SetPeriod")
 			return
 		}
 		var err error
 		ch, err = configurePWM(pwm, pin, period1kHz)
 		if err != nil {
-			fail("setperiod", err.Error())
+			dut.Fail("setperiod", err.Error())
 			return
 		}
 		pwm.Set(ch, pwm.Top()/2)
@@ -387,30 +266,30 @@ func runSuite(useSecondary bool) {
 		const period2kHz uint64 = 500_000
 		if err := sp.SetPeriod(period2kHz); err != nil {
 			_, _ = finishMeasure(80)
-			fail("setperiod", err.Error())
+			dut.Fail("setperiod", err.Error())
 			return
 		}
 		pwm.Set(ch, pwm.Top()/2)
 		m, ok := finishMeasure(80)
 		if !ok {
-			fail("setperiod", "peer timeout")
+			dut.Fail("setperiod", "peer timeout")
 			return
 		}
 		expP := expectedTicks(period2kHz)
 		expH := expP / 2
-		detail := "period=" + utoa(m.period) + "(exp " + utoa(expP) + ") high=" + utoa(m.high) + "(exp " + utoa(expH) + ") min=" + utoa(m.minPeriod) + " max=" + utoa(m.maxPeriod)
+		detail := "period=" + dut.Utoa(m.period) + "(exp " + dut.Utoa(expP) + ") high=" + dut.Utoa(m.high) + "(exp " + dut.Utoa(expH) + ") min=" + dut.Utoa(m.minPeriod) + " max=" + dut.Utoa(m.maxPeriod)
 		if m.edges >= 8 && absDiff(m.period, expP) <= tolerance(expP) && absDiff(m.high, expH) <= tolerance(expP) {
-			pass("setperiod", detail)
+			dut.Pass("setperiod", detail)
 		} else {
-			fail("setperiod", detail)
+			dut.Fail("setperiod", detail)
 		}
 	})
 
-	runGroup("latency", func() {
+	dut.RunGroup("latency", func() {
 		var err error
 		ch, err = configurePWM(pwm, pin, period1kHz)
 		if err != nil {
-			fail("latency", err.Error())
+			dut.Fail("latency", err.Error())
 			return
 		}
 		top := pwm.Top()
@@ -419,10 +298,10 @@ func runSuite(useSecondary bool) {
 		time.Sleep(10 * time.Millisecond)
 
 		targetHigh := expectedTicks(period1kHz) * 3 / 4
-		drainLink()
-		link.WriteByte('L')
-		putU32(targetHigh)
-		putU16(100)
+		dut.DrainLink()
+		dut.WriteLinkByte('L')
+		dut.PutU32(targetHigh)
+		dut.PutU16(100)
 
 		time.Sleep(5 * time.Millisecond)
 		markerPin.High()
@@ -431,18 +310,18 @@ func runSuite(useSecondary bool) {
 		markerPin.Low()
 
 		var buf [8]byte
-		if !readLinkBytes(buf[:], 500*time.Millisecond) || buf[0] != 'L' {
-			fail("latency", "peer timeout")
+		if !dut.ReadLinkBytes(buf[:], 500*time.Millisecond) || buf[0] != 'L' {
+			dut.Fail("latency", "peer timeout")
 			return
 		}
-		periods := getU16(buf[1:3])
-		gotHigh := getU32(buf[3:7])
+		periods := dut.GetU16(buf[1:3])
+		gotHigh := dut.GetU32(buf[3:7])
 		ok := buf[7] != 0
-		detail := "periods=" + utoa(uint32(periods)) + " high=" + utoa(gotHigh) + "(exp " + utoa(targetHigh) + ")"
+		detail := "periods=" + dut.Utoa(uint32(periods)) + " high=" + dut.Utoa(gotHigh) + "(exp " + dut.Utoa(targetHigh) + ")"
 		if ok {
-			pass("latency", detail)
+			dut.Pass("latency", detail)
 		} else {
-			fail("latency", detail)
+			dut.Fail("latency", detail)
 		}
 	})
 }

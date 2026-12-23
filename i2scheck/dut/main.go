@@ -7,53 +7,15 @@ package main
 import (
 	"machine"
 	"time"
+
+	"github.com/tinygo-org/tinypass/internal/dut"
 )
 
 const (
-	ctrlBaud  = 115200
-	hexDigits = "0123456789abcdef"
-
 	stdPhilips = 0
 	stdMSB     = 1
 	stdLSB     = 2
 )
-
-func utoa(v uint32) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [10]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	return string(buf[i:])
-}
-
-func itoa64(v int64) string {
-	if v < 0 {
-		return "-" + utoa(uint32(-v))
-	}
-	return utoa(uint32(v))
-}
-
-func hex32(v uint32) string {
-	var buf [8]byte
-	for i := 7; i >= 0; i-- {
-		buf[i] = hexDigits[v&0xF]
-		v >>= 4
-	}
-	return "0x" + string(buf[:])
-}
-
-func errText(err error) string {
-	if err == nil {
-		return "nil"
-	}
-	return err.Error()
-}
 
 func withinPct(got, want, pct uint32) bool {
 	if want == 0 {
@@ -69,124 +31,16 @@ func withinPct(got, want, pct uint32) bool {
 }
 
 func main() {
-	link.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	dut.ConfigureLink(dut.CtrlBaud)
 
 	for {
-		cmd := waitStart()
+		cmd := dut.WaitStart('g', 'd', 'm', 'a')
 		runDuplex := cmd == 'd' || cmd == 'a'
 		runMCLK := cmd == 'm' || cmd == 'a'
 		runSuite(runDuplex, runMCLK)
-		drainSerial()
+		dut.DrainSerial()
 		println("DONE")
 	}
-}
-
-// drainSerial drops command bytes the host resent while a run was going.
-func drainSerial() {
-	for {
-		if _, err := machine.Serial.ReadByte(); err != nil {
-			return
-		}
-	}
-}
-
-func waitStart() byte {
-	next := time.Now()
-	for {
-		if b, err := machine.Serial.ReadByte(); err == nil {
-			if b == 'g' || b == 'd' || b == 'm' || b == 'a' {
-				return b
-			}
-		}
-		if !time.Now().Before(next) {
-			println("READY")
-			next = time.Now().Add(time.Second)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func drainLink() {
-	for link.Buffered() > 0 {
-		link.ReadByte()
-	}
-}
-
-func readLinkByte(timeout time.Duration) (byte, bool) {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if b, err := link.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
-func readLinkBytes(buf []byte, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for i := range buf {
-		for {
-			if b, err := link.ReadByte(); err == nil {
-				buf[i] = b
-				break
-			}
-			if !time.Now().Before(deadline) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func getU16(b []byte) uint16 {
-	return uint16(b[0]) | uint16(b[1])<<8
-}
-
-func getU32(b []byte) uint32 {
-	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
-}
-
-func putU16(v uint16) {
-	link.WriteByte(byte(v))
-	link.WriteByte(byte(v >> 8))
-}
-
-func putU32(v uint32) {
-	link.WriteByte(byte(v))
-	link.WriteByte(byte(v >> 8))
-	link.WriteByte(byte(v >> 16))
-	link.WriteByte(byte(v >> 24))
-}
-
-func pingPeer() bool {
-	for attempt := 0; attempt < 5; attempt++ {
-		drainLink()
-		link.WriteByte('P')
-		if b, ok := readLinkByte(200 * time.Millisecond); ok && b == 'K' {
-			return true
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return false
-}
-
-func runGroup(name string, fn func()) {
-	println("RUN " + name)
-	start := time.Now()
-	fn()
-	println("END " + name + " " + itoa64(time.Since(start).Milliseconds()) + "ms")
-}
-
-func pass(name, detail string) {
-	println("PASS " + name + " " + detail)
-}
-
-func fail(name, detail string) {
-	println("FAIL " + name + " " + detail)
-}
-
-func skip(name, detail string) {
-	println("SKIP " + name + " " + detail)
 }
 
 // Text of errI2SUnsupported in machine_esp32xx_i2s.go and machine_nrf52xxx_i2s.go.
@@ -198,9 +52,9 @@ func configure(name string, cfg machine.I2SConfig) bool {
 		return true
 	}
 	if err.Error() == errUnsupportedText {
-		skip(name, "unsupported by driver")
+		dut.Skip(name, "unsupported by driver")
 	} else {
-		fail(name, "configure err="+errText(err))
+		dut.Fail(name, "configure err="+dut.ErrText(err))
 	}
 	return false
 }
@@ -217,22 +71,22 @@ type measureReply struct {
 
 func peerMeasure(windowMs uint16) measureReply {
 	var r measureReply
-	drainLink()
-	link.WriteByte('M')
-	putU16(windowMs)
-	if b, ok := readLinkByte(300 * time.Millisecond); !ok || b != 'K' {
+	dut.DrainLink()
+	dut.WriteLinkByte('M')
+	dut.PutU16(windowMs)
+	if b, ok := dut.ReadLinkByte(300 * time.Millisecond); !ok || b != 'K' {
 		return r
 	}
 	var buf [21]byte
-	if !readLinkBytes(buf[:], time.Duration(windowMs)*time.Millisecond+500*time.Millisecond) || buf[0] != 'M' {
+	if !dut.ReadLinkBytes(buf[:], time.Duration(windowMs)*time.Millisecond+500*time.Millisecond) || buf[0] != 'M' {
 		return r
 	}
-	r.sckEdges = getU32(buf[1:5])
-	r.wsEdges = getU32(buf[5:9])
-	r.elapsedUS = getU32(buf[9:13])
-	r.minSlot = getU16(buf[13:15])
-	r.maxSlot = getU16(buf[15:17])
-	r.maxWsGapUS = getU32(buf[17:21])
+	r.sckEdges = dut.GetU32(buf[1:5])
+	r.wsEdges = dut.GetU32(buf[5:9])
+	r.elapsedUS = dut.GetU32(buf[9:13])
+	r.minSlot = dut.GetU16(buf[13:15])
+	r.maxSlot = dut.GetU16(buf[15:17])
+	r.maxWsGapUS = dut.GetU32(buf[17:21])
 	r.ok = true
 	return r
 }
@@ -250,43 +104,43 @@ type captureReply struct {
 func readCaptureReply(tag byte, timeout time.Duration) captureReply {
 	var r captureReply
 	var buf [45]byte
-	if !readLinkBytes(buf[:], timeout) || buf[0] != tag {
+	if !dut.ReadLinkBytes(buf[:], timeout) || buf[0] != tag {
 		return r
 	}
-	r.got = getU16(buf[1:3])
-	r.nonZero = getU16(buf[3:5])
+	r.got = dut.GetU16(buf[1:3])
+	r.nonZero = dut.GetU16(buf[3:5])
 	off := 5
 	for i := 0; i < 4; i++ {
-		r.frames[i][0] = getU32(buf[off : off+4])
-		r.frames[i][1] = getU32(buf[off+4 : off+8])
+		r.frames[i][0] = dut.GetU32(buf[off : off+4])
+		r.frames[i][1] = dut.GetU32(buf[off+4 : off+8])
 		off += 8
 	}
-	r.minSlot = getU16(buf[37:39])
-	r.maxSlot = getU16(buf[39:41])
-	r.maxWsGapUS = getU32(buf[41:45])
+	r.minSlot = dut.GetU16(buf[37:39])
+	r.maxSlot = dut.GetU16(buf[39:41])
+	r.maxWsGapUS = dut.GetU32(buf[41:45])
 	r.ok = true
 	return r
 }
 
 func startPeerCapture(maxFrames uint16, dataBits, std uint8, timeoutMs uint16) bool {
-	drainLink()
-	link.WriteByte('C')
-	putU16(maxFrames)
-	link.WriteByte(dataBits)
-	link.WriteByte(std)
-	putU16(timeoutMs)
-	b, ok := readLinkByte(300 * time.Millisecond)
+	dut.DrainLink()
+	dut.WriteLinkByte('C')
+	dut.PutU16(maxFrames)
+	dut.WriteLinkByte(dataBits)
+	dut.WriteLinkByte(std)
+	dut.PutU16(timeoutMs)
+	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func startPeerStream(frames, baseL, baseR, timeoutMs uint16) bool {
-	drainLink()
-	link.WriteByte('S')
-	putU16(frames)
-	putU16(baseL)
-	putU16(baseR)
-	putU16(timeoutMs)
-	b, ok := readLinkByte(300 * time.Millisecond)
+	dut.DrainLink()
+	dut.WriteLinkByte('S')
+	dut.PutU16(frames)
+	dut.PutU16(baseL)
+	dut.PutU16(baseR)
+	dut.PutU16(timeoutMs)
+	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
@@ -303,73 +157,73 @@ type streamReply struct {
 func readStreamReply(timeout time.Duration) streamReply {
 	var r streamReply
 	var buf [15]byte
-	if !readLinkBytes(buf[:], timeout) || buf[0] != 'S' {
+	if !dut.ReadLinkBytes(buf[:], timeout) || buf[0] != 'S' {
 		return r
 	}
-	r.got = getU16(buf[1:3])
-	r.matched = getU16(buf[3:5])
-	r.drops = getU16(buf[5:7])
-	r.repeats = getU16(buf[7:9])
-	r.maxWsGapUS = getU32(buf[9:13])
-	r.split = getU16(buf[13:15])
+	r.got = dut.GetU16(buf[1:3])
+	r.matched = dut.GetU16(buf[3:5])
+	r.drops = dut.GetU16(buf[5:7])
+	r.repeats = dut.GetU16(buf[7:9])
+	r.maxWsGapUS = dut.GetU32(buf[9:13])
+	r.split = dut.GetU16(buf[13:15])
 	r.ok = true
 	return r
 }
 
 func startPeerControllerTX(rateHz uint32, frames, baseL, baseR uint16, pinSel uint8) bool {
-	drainLink()
-	link.WriteByte('T')
-	putU32(rateHz)
-	putU16(frames)
-	putU16(baseL)
-	putU16(baseR)
-	link.WriteByte(pinSel)
-	b, ok := readLinkByte(300 * time.Millisecond)
+	dut.DrainLink()
+	dut.WriteLinkByte('T')
+	dut.PutU32(rateHz)
+	dut.PutU16(frames)
+	dut.PutU16(baseL)
+	dut.PutU16(baseR)
+	dut.WriteLinkByte(pinSel)
+	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func finishPeerControllerTX(timeout time.Duration) (uint16, bool) {
 	var buf [3]byte
-	if !readLinkBytes(buf[:], timeout) || buf[0] != 'T' {
+	if !dut.ReadLinkBytes(buf[:], timeout) || buf[0] != 'T' {
 		return 0, false
 	}
-	return getU16(buf[1:3]), true
+	return dut.GetU16(buf[1:3]), true
 }
 
 func startPeerExtClock(rateHz uint32, maxFrames, timeoutMs uint16) bool {
-	drainLink()
-	link.WriteByte('E')
-	putU32(rateHz)
-	putU16(maxFrames)
-	putU16(timeoutMs)
-	b, ok := readLinkByte(300 * time.Millisecond)
+	dut.DrainLink()
+	dut.WriteLinkByte('E')
+	dut.PutU32(rateHz)
+	dut.PutU16(maxFrames)
+	dut.PutU16(timeoutMs)
+	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func setPeerLoopback(enable bool) bool {
-	drainLink()
-	link.WriteByte('L')
+	dut.DrainLink()
+	dut.WriteLinkByte('L')
 	if enable {
-		link.WriteByte(1)
+		dut.WriteLinkByte(1)
 	} else {
-		link.WriteByte(0)
+		dut.WriteLinkByte(0)
 	}
-	b, ok := readLinkByte(300 * time.Millisecond)
+	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func peerMeasureMCK(windowMs uint16) (edges, elapsedUS uint32, ok bool) {
-	drainLink()
-	link.WriteByte('K')
-	putU16(windowMs)
-	if b, ok := readLinkByte(300 * time.Millisecond); !ok || b != 'K' {
+	dut.DrainLink()
+	dut.WriteLinkByte('K')
+	dut.PutU16(windowMs)
+	if b, ok := dut.ReadLinkByte(300 * time.Millisecond); !ok || b != 'K' {
 		return 0, 0, false
 	}
 	var buf [9]byte
-	if !readLinkBytes(buf[:], time.Duration(windowMs)*time.Millisecond+500*time.Millisecond) || buf[0] != 'K' {
+	if !dut.ReadLinkBytes(buf[:], time.Duration(windowMs)*time.Millisecond+500*time.Millisecond) || buf[0] != 'K' {
 		return 0, 0, false
 	}
-	return getU32(buf[1:5]), getU32(buf[5:9]), true
+	return dut.GetU32(buf[1:5]), dut.GetU32(buf[5:9]), true
 }
 
 func defaultTXConfig(freq uint32) machine.I2SConfig {
@@ -389,12 +243,12 @@ func defaultTXConfig(freq uint32) machine.I2SConfig {
 
 func runSuite(runDuplex, runMCLK bool) {
 	var peerOK bool
-	runGroup("ping", func() {
-		peerOK = pingPeer()
+	dut.RunGroup("ping", func() {
+		peerOK = dut.PingPeer()
 		if peerOK {
-			pass("ping", "peer responded")
+			dut.Pass("ping", "peer responded")
 		} else {
-			fail("ping", "no response from peer on control UART")
+			dut.Fail("ping", "no response from peer on control UART")
 		}
 	})
 	if !peerOK {
@@ -402,32 +256,32 @@ func runSuite(runDuplex, runMCLK bool) {
 	}
 
 	var clockOK bool
-	runGroup("clock", func() {
+	dut.RunGroup("clock", func() {
 		clockOK = testClock()
 	})
 	if clockOK {
-		runGroup("rate", testRate)
-		runGroup("data", testData)
-		runGroup("mono", testMono)
-		runGroup("order", testChannelOrder)
-		runGroup("monoseq", testMonoSequence)
-		runGroup("standard", testStandard)
-		runGroup("format", testFormat)
-		runGroup("stream", testStream)
-		runGroup("retune", testRetune)
+		dut.RunGroup("rate", testRate)
+		dut.RunGroup("data", testData)
+		dut.RunGroup("mono", testMono)
+		dut.RunGroup("order", testChannelOrder)
+		dut.RunGroup("monoseq", testMonoSequence)
+		dut.RunGroup("standard", testStandard)
+		dut.RunGroup("format", testFormat)
+		dut.RunGroup("stream", testStream)
+		dut.RunGroup("retune", testRetune)
 	} else {
 		println("# skipping internal-clock TX groups because clock check failed")
 	}
-	runGroup("receive", testReceive)
-	runGroup("extclock", testExtClock)
-	runGroup("errors", func() {
+	dut.RunGroup("receive", testReceive)
+	dut.RunGroup("extclock", testExtClock)
+	dut.RunGroup("errors", func() {
 		testErrors(clockOK)
 	})
 	if runDuplex {
-		runGroup("duplex", testDuplex)
+		dut.RunGroup("duplex", testDuplex)
 	}
 	if runMCLK {
-		runGroup("mclk", testMCLK)
+		dut.RunGroup("mclk", testMCLK)
 	}
 	i2sBus.Enable(false)
 }
@@ -435,26 +289,26 @@ func runSuite(runDuplex, runMCLK bool) {
 func testClock() bool {
 	cfg := defaultTXConfig(16000)
 	if err := i2sBus.Configure(cfg); err != nil {
-		fail("clock-configure", "err="+errText(err))
+		dut.Fail("clock-configure", "err="+dut.ErrText(err))
 		return false
 	}
 	m := peerMeasure(50)
 	if !m.ok {
-		fail("clock-sck", "peer measure timeout")
+		dut.Fail("clock-sck", "peer measure timeout")
 		return false
 	}
 	if m.sckEdges > 0 {
-		pass("clock-sck", "edges="+utoa(m.sckEdges))
+		dut.Pass("clock-sck", "edges="+dut.Utoa(m.sckEdges))
 	} else {
-		fail("clock-sck", "edges=0")
+		dut.Fail("clock-sck", "edges=0")
 	}
 	if m.wsEdges > 0 {
-		pass("clock-ws", "edges="+utoa(m.wsEdges))
+		dut.Pass("clock-ws", "edges="+dut.Utoa(m.wsEdges))
 	} else {
-		fail("clock-ws", "edges=0")
+		dut.Fail("clock-ws", "edges=0")
 	}
 	if m.sckEdges == 0 || m.wsEdges == 0 {
-		fail("clock-write", "skipped WriteStereo because clocks did not toggle")
+		dut.Fail("clock-write", "skipped WriteStereo because clocks did not toggle")
 		return false
 	}
 
@@ -466,47 +320,47 @@ func testClock() bool {
 	n, err := i2sBus.WriteStereo(buf[:])
 	elapsed := time.Since(start)
 	if err == nil && n == len(buf) && elapsed < 2*time.Second {
-		pass("clock-write", "n="+utoa(uint32(n))+" ms="+itoa64(elapsed.Milliseconds()))
+		dut.Pass("clock-write", "n="+dut.Utoa(uint32(n))+" ms="+dut.Itoa64(elapsed.Milliseconds()))
 		return true
 	}
-	fail("clock-write", "n="+utoa(uint32(n))+" err="+errText(err)+" ms="+itoa64(elapsed.Milliseconds()))
+	dut.Fail("clock-write", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err)+" ms="+dut.Itoa64(elapsed.Milliseconds()))
 	return false
 }
 
 func testRate() {
 	freqs := [...]uint32{16000, 44100, 48000}
 	for _, freq := range freqs {
-		label := "rate-" + utoa(freq)
+		label := "rate-" + dut.Utoa(freq)
 		if err := i2sBus.Configure(defaultTXConfig(freq)); err != nil {
-			fail(label+"-ws", "configure err="+errText(err))
+			dut.Fail(label+"-ws", "configure err="+dut.ErrText(err))
 			continue
 		}
 		m := peerMeasure(100)
 		if !m.ok || m.elapsedUS == 0 {
-			fail(label+"-ws", "peer measure failed")
+			dut.Fail(label+"-ws", "peer measure failed")
 			continue
 		}
 		wsHz := uint32(uint64(m.wsEdges) * 1_000_000 / uint64(m.elapsedUS))
 		sckHz := uint32(uint64(m.sckEdges) * 1_000_000 / uint64(m.elapsedUS))
 		wantSCK := wsHz * 32
-		detail := "ws=" + utoa(wsHz) + "Hz want=" + utoa(freq) + "Hz"
+		detail := "ws=" + dut.Utoa(wsHz) + "Hz want=" + dut.Utoa(freq) + "Hz"
 		if withinPct(wsHz, freq, 3) {
-			pass(label+"-ws", detail)
+			dut.Pass(label+"-ws", detail)
 		} else {
-			fail(label+"-ws", detail)
+			dut.Fail(label+"-ws", detail)
 		}
-		sckDetail := "sck=" + utoa(sckHz) + "Hz want=" + utoa(wantSCK) + "Hz slot=" + utoa(uint32(m.minSlot)) + ".." + utoa(uint32(m.maxSlot))
+		sckDetail := "sck=" + dut.Utoa(sckHz) + "Hz want=" + dut.Utoa(wantSCK) + "Hz slot=" + dut.Utoa(uint32(m.minSlot)) + ".." + dut.Utoa(uint32(m.maxSlot))
 		if withinPct(sckHz, wantSCK, 3) && m.minSlot == 16 && m.maxSlot == 16 {
-			pass(label+"-sck", sckDetail)
+			dut.Pass(label+"-sck", sckDetail)
 		} else {
-			fail(label+"-sck", sckDetail)
+			dut.Fail(label+"-sck", sckDetail)
 		}
 	}
 }
 
 func testData() {
 	if err := i2sBus.Configure(defaultTXConfig(16000)); err != nil {
-		fail("data-left", "configure err="+errText(err))
+		dut.Fail("data-left", "configure err="+dut.ErrText(err))
 		return
 	}
 	const wantL = uint32(0x5A3C)
@@ -516,27 +370,27 @@ func testData() {
 		buf[i] = wantL | (wantR << 16)
 	}
 	if !startPeerCapture(256, 16, stdPhilips, 800) {
-		fail("data-left", "peer arm failed")
+		dut.Fail("data-left", "peer arm failed")
 		return
 	}
 	_, _ = i2sBus.WriteStereo(buf[:])
 	_, _ = i2sBus.WriteStereo(buf[:])
 	cap := readCaptureReply('C', 1200*time.Millisecond)
 	if !cap.ok || cap.nonZero == 0 {
-		fail("data-left", "got="+utoa(uint32(cap.got))+" nonzero="+utoa(uint32(cap.nonZero)))
+		dut.Fail("data-left", "got="+dut.Utoa(uint32(cap.got))+" nonzero="+dut.Utoa(uint32(cap.nonZero)))
 		return
 	}
 	gotL := cap.frames[0][0]
 	gotR := cap.frames[0][1]
 	if gotL == wantL {
-		pass("data-left", "got="+hex32(gotL))
+		dut.Pass("data-left", "got="+dut.Hex32(gotL))
 	} else {
-		fail("data-left", "got="+hex32(gotL)+" want="+hex32(wantL))
+		dut.Fail("data-left", "got="+dut.Hex32(gotL)+" want="+dut.Hex32(wantL))
 	}
 	if gotR == wantR {
-		pass("data-right", "got="+hex32(gotR))
+		dut.Pass("data-right", "got="+dut.Hex32(gotR))
 	} else {
-		fail("data-right", "got="+hex32(gotR)+" want="+hex32(wantR))
+		dut.Fail("data-right", "got="+dut.Hex32(gotR)+" want="+dut.Hex32(wantR))
 	}
 }
 
@@ -551,19 +405,19 @@ func testMono() {
 			buf[i] = want
 		}
 		if !startPeerCapture(256, 16, stdPhilips, 800) {
-			fail("mono-16bit", "peer arm failed")
+			dut.Fail("mono-16bit", "peer arm failed")
 		} else {
 			n, err := i2sBus.WriteMono(buf[:])
 			_, _ = i2sBus.WriteMono(buf[:])
 			cap := readCaptureReply('C', 1200*time.Millisecond)
 			if err != nil || n != len(buf) {
-				fail("mono-16bit", "n="+utoa(uint32(n))+" err="+errText(err))
+				dut.Fail("mono-16bit", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
 			} else if !cap.ok || cap.nonZero == 0 {
-				fail("mono-16bit", "got="+utoa(uint32(cap.got))+" nonzero=0")
+				dut.Fail("mono-16bit", "got="+dut.Utoa(uint32(cap.got))+" nonzero=0")
 			} else if cap.frames[0][0] == uint32(want) {
-				pass("mono-16bit", "left="+hex32(cap.frames[0][0])+" right="+hex32(cap.frames[0][1]))
+				dut.Pass("mono-16bit", "left="+dut.Hex32(cap.frames[0][0])+" right="+dut.Hex32(cap.frames[0][1]))
 			} else {
-				fail("mono-16bit", "left="+hex32(cap.frames[0][0])+" right="+hex32(cap.frames[0][1])+" want="+hex32(uint32(want)))
+				dut.Fail("mono-16bit", "left="+dut.Hex32(cap.frames[0][0])+" right="+dut.Hex32(cap.frames[0][1])+" want="+dut.Hex32(uint32(want)))
 			}
 		}
 	}
@@ -578,18 +432,18 @@ func testMono() {
 		buf32[i] = want32
 	}
 	if !startPeerCapture(256, 32, stdPhilips, 800) {
-		fail("mono-32bit", "peer arm failed")
+		dut.Fail("mono-32bit", "peer arm failed")
 		return
 	}
 	_, _ = i2sBus.WriteStereo(buf32[:])
 	_, _ = i2sBus.WriteStereo(buf32[:])
 	cap := readCaptureReply('C', 1200*time.Millisecond)
 	if !cap.ok || cap.nonZero == 0 {
-		fail("mono-32bit", "got="+utoa(uint32(cap.got))+" nonzero=0")
+		dut.Fail("mono-32bit", "got="+dut.Utoa(uint32(cap.got))+" nonzero=0")
 	} else if cap.frames[0][0] == want32 {
-		pass("mono-32bit", "left="+hex32(cap.frames[0][0])+" slot="+utoa(uint32(cap.minSlot)))
+		dut.Pass("mono-32bit", "left="+dut.Hex32(cap.frames[0][0])+" slot="+dut.Utoa(uint32(cap.minSlot)))
 	} else {
-		fail("mono-32bit", "left="+hex32(cap.frames[0][0])+" want="+hex32(want32)+" slot="+utoa(uint32(cap.minSlot)))
+		dut.Fail("mono-32bit", "left="+dut.Hex32(cap.frames[0][0])+" want="+dut.Hex32(want32)+" slot="+dut.Utoa(uint32(cap.minSlot)))
 	}
 }
 
@@ -599,7 +453,7 @@ func testChannelOrder() {
 	bad := 0
 	for c := 0; c < cycles; c++ {
 		if err := i2sBus.Configure(defaultTXConfig(16000)); err != nil {
-			fail("order-stable", "configure err="+errText(err))
+			dut.Fail("order-stable", "configure err="+dut.ErrText(err))
 			return
 		}
 		i2sBus.Enable(true)
@@ -610,7 +464,7 @@ func testChannelOrder() {
 			buf[i] = w
 		}
 		if !startPeerCapture(256, 16, stdPhilips, 800) {
-			fail("order-stable", "peer arm failed")
+			dut.Fail("order-stable", "peer arm failed")
 			return
 		}
 		_, _ = i2sBus.WriteStereo(buf[:])
@@ -636,11 +490,11 @@ func testChannelOrder() {
 			bad++
 		}
 	}
-	detail := "cycles=" + utoa(cycles) + " swapped=" + utoa(uint32(swapped)) + " bad=" + utoa(uint32(bad))
+	detail := "cycles=" + dut.Utoa(cycles) + " swapped=" + dut.Utoa(uint32(swapped)) + " bad=" + dut.Utoa(uint32(bad))
 	if swapped == 0 && bad == 0 {
-		pass("order-stable", detail)
+		dut.Pass("order-stable", detail)
 	} else {
-		fail("order-stable", detail)
+		dut.Fail("order-stable", detail)
 	}
 }
 
@@ -653,7 +507,7 @@ func testMonoSequence() {
 	const base = uint16(0x1000)
 	const chunk = 64
 	if !startPeerStream(256, base, base, 1500) {
-		fail("mono-sequence", "peer arm failed")
+		dut.Fail("mono-sequence", "peer arm failed")
 		return
 	}
 	var buf [chunk]uint16
@@ -667,14 +521,14 @@ func testMonoSequence() {
 	}
 	sr := readStreamReply(2000 * time.Millisecond)
 	if !sr.ok {
-		fail("mono-sequence", "peer stream reply timeout")
+		dut.Fail("mono-sequence", "peer stream reply timeout")
 		return
 	}
-	detail := "matched=" + utoa(uint32(sr.matched)) + " drops=" + utoa(uint32(sr.drops)) + " repeats=" + utoa(uint32(sr.repeats)) + " split=" + utoa(uint32(sr.split))
+	detail := "matched=" + dut.Utoa(uint32(sr.matched)) + " drops=" + dut.Utoa(uint32(sr.drops)) + " repeats=" + dut.Utoa(uint32(sr.repeats)) + " split=" + dut.Utoa(uint32(sr.split))
 	if sr.matched >= 200 && sr.drops == 0 && sr.repeats == 0 && sr.split == 0 {
-		pass("mono-sequence", detail)
+		dut.Pass("mono-sequence", detail)
 	} else {
-		fail("mono-sequence", detail)
+		dut.Fail("mono-sequence", detail)
 	}
 
 	// Let the transmitter underrun between writes. Frames after the gap
@@ -683,7 +537,7 @@ func testMonoSequence() {
 		return
 	}
 	if !startPeerStream(256, base, base, 1500) {
-		fail("mono-underrun", "peer arm failed")
+		dut.Fail("mono-underrun", "peer arm failed")
 		return
 	}
 	idx = 0
@@ -697,14 +551,14 @@ func testMonoSequence() {
 	}
 	sr = readStreamReply(2000 * time.Millisecond)
 	if !sr.ok {
-		fail("mono-underrun", "peer stream reply timeout")
+		dut.Fail("mono-underrun", "peer stream reply timeout")
 		return
 	}
-	detail = "got=" + utoa(uint32(sr.got)) + " matched=" + utoa(uint32(sr.matched)) + " split=" + utoa(uint32(sr.split))
+	detail = "got=" + dut.Utoa(uint32(sr.got)) + " matched=" + dut.Utoa(uint32(sr.matched)) + " split=" + dut.Utoa(uint32(sr.split))
 	if sr.matched > 0 && sr.split == 0 {
-		pass("mono-underrun", detail)
+		dut.Pass("mono-underrun", detail)
 	} else {
-		fail("mono-underrun", detail)
+		dut.Fail("mono-underrun", detail)
 	}
 }
 
@@ -728,19 +582,19 @@ func testReceive() {
 	}
 	if !configure("receive-stereo", cfg) {
 	} else if !startPeerControllerTX(rateHz, 4096, baseL, baseR, 0) {
-		fail("receive-stereo", "peer arm failed")
+		dut.Fail("receive-stereo", "peer arm failed")
 	} else {
 		var buf [64]uint32
 		n, err := i2sBus.ReadStereo(buf[:])
 		_, _ = finishPeerControllerTX(1500 * time.Millisecond)
 		if err != nil || n != len(buf) {
-			fail("receive-stereo", "n="+utoa(uint32(n))+" err="+errText(err))
+			dut.Fail("receive-stereo", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
 		} else {
 			matched := checkStereoSequence(buf[:], baseL, baseR)
 			if matched >= 32 {
-				pass("receive-stereo", "matched="+utoa(uint32(matched))+"/"+utoa(uint32(len(buf))))
+				dut.Pass("receive-stereo", "matched="+dut.Utoa(uint32(matched))+"/"+dut.Utoa(uint32(len(buf))))
 			} else {
-				fail("receive-stereo", "matched="+utoa(uint32(matched))+" first="+hex32(buf[0]))
+				dut.Fail("receive-stereo", "matched="+dut.Utoa(uint32(matched))+" first="+dut.Hex32(buf[0]))
 			}
 		}
 	}
@@ -750,21 +604,21 @@ func testReceive() {
 		return
 	}
 	if !startPeerControllerTX(rateHz, 4096, baseL, baseR, 0) {
-		fail("receive-mono", "peer arm failed")
+		dut.Fail("receive-mono", "peer arm failed")
 		return
 	}
 	var mbuf [64]uint16
 	n, err := i2sBus.ReadMono(mbuf[:])
 	_, _ = finishPeerControllerTX(1500 * time.Millisecond)
 	if err != nil || n != len(mbuf) {
-		fail("receive-mono", "n="+utoa(uint32(n))+" err="+errText(err))
+		dut.Fail("receive-mono", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
 		return
 	}
 	matched := checkMonoSequence(mbuf[:], baseL)
 	if matched >= 32 {
-		pass("receive-mono", "matched="+utoa(uint32(matched))+"/"+utoa(uint32(len(mbuf))))
+		dut.Pass("receive-mono", "matched="+dut.Utoa(uint32(matched))+"/"+dut.Utoa(uint32(len(mbuf))))
 	} else {
-		fail("receive-mono", "matched="+utoa(uint32(matched))+" samples="+hex32(uint32(mbuf[0]))+","+hex32(uint32(mbuf[1]))+","+hex32(uint32(mbuf[2]))+","+hex32(uint32(mbuf[3])))
+		dut.Fail("receive-mono", "matched="+dut.Utoa(uint32(matched))+" samples="+dut.Hex32(uint32(mbuf[0]))+","+dut.Hex32(uint32(mbuf[1]))+","+dut.Hex32(uint32(mbuf[2]))+","+dut.Hex32(uint32(mbuf[3])))
 	}
 }
 
@@ -833,7 +687,7 @@ func testExtClock() {
 	txCfg.ClockSource = machine.I2SClockSourceExternal
 	if !configure("extclock-tx", txCfg) {
 	} else if !startPeerExtClock(rateHz, 256, 1000) {
-		fail("extclock-tx", "peer arm failed")
+		dut.Fail("extclock-tx", "peer arm failed")
 	} else {
 		var buf [64]uint32
 		for i := range buf {
@@ -843,11 +697,11 @@ func testExtClock() {
 		_, _ = i2sBus.WriteStereo(buf[:])
 		cap := readCaptureReply('E', 1500*time.Millisecond)
 		if !cap.ok || cap.nonZero == 0 {
-			fail("extclock-tx", "got="+utoa(uint32(cap.got))+" nonzero=0")
+			dut.Fail("extclock-tx", "got="+dut.Utoa(uint32(cap.got))+" nonzero=0")
 		} else if cap.frames[0][0] == wantL && cap.frames[0][1] == wantR {
-			pass("extclock-tx", "left="+hex32(cap.frames[0][0])+" right="+hex32(cap.frames[0][1]))
+			dut.Pass("extclock-tx", "left="+dut.Hex32(cap.frames[0][0])+" right="+dut.Hex32(cap.frames[0][1]))
 		} else {
-			fail("extclock-tx", "left="+hex32(cap.frames[0][0])+" right="+hex32(cap.frames[0][1]))
+			dut.Fail("extclock-tx", "left="+dut.Hex32(cap.frames[0][0])+" right="+dut.Hex32(cap.frames[0][1]))
 		}
 	}
 
@@ -871,21 +725,21 @@ func testExtClock() {
 		return
 	}
 	if !startPeerControllerTX(rateHz, 4096, baseL, baseR, 0) {
-		fail("extclock-rx", "peer arm failed")
+		dut.Fail("extclock-rx", "peer arm failed")
 		return
 	}
 	var buf [64]uint32
 	n, err := i2sBus.ReadStereo(buf[:])
 	_, _ = finishPeerControllerTX(1500 * time.Millisecond)
 	if err != nil || n != len(buf) {
-		fail("extclock-rx", "n="+utoa(uint32(n))+" err="+errText(err))
+		dut.Fail("extclock-rx", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
 		return
 	}
 	matched := checkStereoSequence(buf[:], baseL, baseR)
 	if matched >= 32 {
-		pass("extclock-rx", "matched="+utoa(uint32(matched))+"/"+utoa(uint32(len(buf))))
+		dut.Pass("extclock-rx", "matched="+dut.Utoa(uint32(matched))+"/"+dut.Utoa(uint32(len(buf))))
 	} else {
-		fail("extclock-rx", "matched="+utoa(uint32(matched))+" first="+hex32(buf[0]))
+		dut.Fail("extclock-rx", "matched="+dut.Utoa(uint32(matched))+" first="+dut.Hex32(buf[0]))
 	}
 }
 
@@ -912,21 +766,21 @@ func testStandard() {
 			continue
 		}
 		if !startPeerCapture(256, 16, tc.wire, 800) {
-			fail(tc.name, "peer arm failed")
+			dut.Fail(tc.name, "peer arm failed")
 			continue
 		}
 		_, _ = i2sBus.WriteStereo(buf[:])
 		_, _ = i2sBus.WriteStereo(buf[:])
 		cap := readCaptureReply('C', 1200*time.Millisecond)
 		if !cap.ok || cap.nonZero == 0 {
-			fail(tc.name, "got="+utoa(uint32(cap.got))+" nonzero=0")
+			dut.Fail(tc.name, "got="+dut.Utoa(uint32(cap.got))+" nonzero=0")
 			continue
 		}
 		gotL, gotR := cap.frames[0][0], cap.frames[0][1]
 		if gotL == wantL && gotR == wantR {
-			pass(tc.name, "left="+hex32(gotL)+" right="+hex32(gotR))
+			dut.Pass(tc.name, "left="+dut.Hex32(gotL)+" right="+dut.Hex32(gotR))
 		} else {
-			fail(tc.name, "left="+hex32(gotL)+" right="+hex32(gotR)+" want="+hex32(wantL)+"/"+hex32(wantR))
+			dut.Fail(tc.name, "left="+dut.Hex32(gotL)+" right="+dut.Hex32(gotR)+" want="+dut.Hex32(wantL)+"/"+dut.Hex32(wantR))
 		}
 	}
 }
@@ -951,7 +805,7 @@ func testFormat() {
 			continue
 		}
 		if !startPeerCapture(256, tc.bits, stdPhilips, 800) {
-			fail(tc.name, "peer arm failed")
+			dut.Fail(tc.name, "peer arm failed")
 			continue
 		}
 		var buf [64]uint32
@@ -969,23 +823,23 @@ func testFormat() {
 		_, _ = i2sBus.WriteStereo(buf[:])
 		cap := readCaptureReply('C', 1200*time.Millisecond)
 		if !cap.ok || cap.nonZero == 0 {
-			fail(tc.name, "got="+utoa(uint32(cap.got))+" nonzero=0")
+			dut.Fail(tc.name, "got="+dut.Utoa(uint32(cap.got))+" nonzero=0")
 			continue
 		}
 		gotL, gotR := cap.frames[0][0], cap.frames[0][1]
-		detail := "slot=" + utoa(uint32(cap.minSlot)) + ".." + utoa(uint32(cap.maxSlot)) +
-			" left=" + hex32(gotL) + " right=" + hex32(gotR)
+		detail := "slot=" + dut.Utoa(uint32(cap.minSlot)) + ".." + dut.Utoa(uint32(cap.maxSlot)) +
+			" left=" + dut.Hex32(gotL) + " right=" + dut.Hex32(gotR)
 		if cap.minSlot >= uint16(tc.bits) && gotL == tc.wantL && gotR == tc.wantR {
-			pass(tc.name, detail)
+			dut.Pass(tc.name, detail)
 		} else {
-			fail(tc.name, detail+" want="+hex32(tc.wantL)+"/"+hex32(tc.wantR))
+			dut.Fail(tc.name, detail+" want="+dut.Hex32(tc.wantL)+"/"+dut.Hex32(tc.wantR))
 		}
 	}
 }
 
 func testStream() {
 	if err := i2sBus.Configure(defaultTXConfig(16000)); err != nil {
-		fail("stream-continuity", "configure err="+errText(err))
+		dut.Fail("stream-continuity", "configure err="+dut.ErrText(err))
 		return
 	}
 	const (
@@ -995,7 +849,7 @@ func testStream() {
 		chunks = 5
 	)
 	if !startPeerStream(256, baseL, baseR, 1500) {
-		fail("stream-continuity", "peer arm failed")
+		dut.Fail("stream-continuity", "peer arm failed")
 		return
 	}
 	var buf [chunk]uint32
@@ -1009,41 +863,41 @@ func testStream() {
 	}
 	sr := readStreamReply(2000 * time.Millisecond)
 	if !sr.ok {
-		fail("stream-continuity", "peer stream reply timeout")
+		dut.Fail("stream-continuity", "peer stream reply timeout")
 		return
 	}
-	detail := "matched=" + utoa(uint32(sr.matched)) + " drops=" + utoa(uint32(sr.drops)) + " repeats=" + utoa(uint32(sr.repeats))
+	detail := "matched=" + dut.Utoa(uint32(sr.matched)) + " drops=" + dut.Utoa(uint32(sr.drops)) + " repeats=" + dut.Utoa(uint32(sr.repeats))
 	if sr.matched >= 200 && sr.drops == 0 && sr.repeats == 0 {
-		pass("stream-continuity", detail)
+		dut.Pass("stream-continuity", detail)
 	} else {
-		fail("stream-continuity", detail)
+		dut.Fail("stream-continuity", detail)
 	}
 	// At 16 kHz, WS period is 62.5 us; allow up to 250 us for jitter.
-	gapDetail := "maxWsGap=" + utoa(sr.maxWsGapUS) + "us"
+	gapDetail := "maxWsGap=" + dut.Utoa(sr.maxWsGapUS) + "us"
 	if sr.maxWsGapUS > 0 && sr.maxWsGapUS <= 250 {
-		pass("stream-nogap", gapDetail)
+		dut.Pass("stream-nogap", gapDetail)
 	} else {
-		fail("stream-nogap", gapDetail)
+		dut.Fail("stream-nogap", gapDetail)
 	}
 }
 
 func testRetune() {
 	if err := i2sBus.Configure(defaultTXConfig(16000)); err != nil {
-		fail("retune-setfreq", "configure err="+errText(err))
+		dut.Fail("retune-setfreq", "configure err="+dut.ErrText(err))
 		return
 	}
 	if err := i2sBus.SetSampleFrequency(32000); err != nil {
-		fail("retune-setfreq", "SetSampleFrequency(32000) err="+errText(err))
+		dut.Fail("retune-setfreq", "SetSampleFrequency(32000) err="+dut.ErrText(err))
 	} else {
 		m := peerMeasure(100)
 		if !m.ok || m.elapsedUS == 0 {
-			fail("retune-setfreq", "peer measure failed")
+			dut.Fail("retune-setfreq", "peer measure failed")
 		} else {
 			wsHz := uint32(uint64(m.wsEdges) * 1_000_000 / uint64(m.elapsedUS))
 			if withinPct(wsHz, 32000, 3) {
-				pass("retune-setfreq", "ws="+utoa(wsHz)+"Hz")
+				dut.Pass("retune-setfreq", "ws="+dut.Utoa(wsHz)+"Hz")
 			} else {
-				fail("retune-setfreq", "ws="+utoa(wsHz)+"Hz want=32000Hz")
+				dut.Fail("retune-setfreq", "ws="+dut.Utoa(wsHz)+"Hz want=32000Hz")
 			}
 		}
 	}
@@ -1052,35 +906,35 @@ func testRetune() {
 	time.Sleep(10 * time.Millisecond)
 	mOff := peerMeasure(50)
 	if mOff.ok && mOff.sckEdges == 0 && mOff.wsEdges == 0 {
-		pass("retune-disable", "sck=0 ws=0")
+		dut.Pass("retune-disable", "sck=0 ws=0")
 	} else {
-		fail("retune-disable", "sck="+utoa(mOff.sckEdges)+" ws="+utoa(mOff.wsEdges))
+		dut.Fail("retune-disable", "sck="+dut.Utoa(mOff.sckEdges)+" ws="+dut.Utoa(mOff.wsEdges))
 	}
 
 	i2sBus.Enable(true)
 	time.Sleep(10 * time.Millisecond)
 	mOn := peerMeasure(50)
 	if mOn.ok && mOn.sckEdges > 0 && mOn.wsEdges > 0 {
-		pass("retune-reenable", "sck="+utoa(mOn.sckEdges)+" ws="+utoa(mOn.wsEdges))
+		dut.Pass("retune-reenable", "sck="+dut.Utoa(mOn.sckEdges)+" ws="+dut.Utoa(mOn.wsEdges))
 	} else {
-		fail("retune-reenable", "sck="+utoa(mOn.sckEdges)+" ws="+utoa(mOn.wsEdges))
+		dut.Fail("retune-reenable", "sck="+dut.Utoa(mOn.sckEdges)+" ws="+dut.Utoa(mOn.wsEdges))
 	}
 }
 
 func testErrors(clockOK bool) {
 	err := i2sBus.SetSampleFrequency(0)
 	if err == machine.ErrInvalidSampleFrequency {
-		pass("errors-freq-zero", "err="+errText(err))
+		dut.Pass("errors-freq-zero", "err="+dut.ErrText(err))
 	} else {
-		fail("errors-freq-zero", "got="+errText(err)+" want=ErrInvalidSampleFrequency")
+		dut.Fail("errors-freq-zero", "got="+dut.ErrText(err)+" want=ErrInvalidSampleFrequency")
 	}
 
 	if !clockOK {
-		fail("errors-write-len", "skipped because clocks did not toggle")
+		dut.Fail("errors-write-len", "skipped because clocks did not toggle")
 		return
 	}
 	if err := i2sBus.Configure(defaultTXConfig(16000)); err != nil {
-		fail("errors-write-len", "configure err="+errText(err))
+		dut.Fail("errors-write-len", "configure err="+dut.ErrText(err))
 		return
 	}
 	var buf [16]uint32
@@ -1089,19 +943,19 @@ func testErrors(clockOK bool) {
 	}
 	n, err := i2sBus.WriteStereo(buf[:])
 	if err == nil && n == len(buf) {
-		pass("errors-write-len", "n="+utoa(uint32(n)))
+		dut.Pass("errors-write-len", "n="+dut.Utoa(uint32(n)))
 	} else {
-		fail("errors-write-len", "n="+utoa(uint32(n))+" err="+errText(err))
+		dut.Fail("errors-write-len", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
 	}
 }
 
 func testDuplex() {
 	if sdiPin == sdoPin {
-		skip("duplex-loopback", "board has no separate SDI pin")
+		dut.Skip("duplex-loopback", "board has no separate SDI pin")
 		return
 	}
 	if !setPeerLoopback(true) {
-		fail("duplex-loopback", "peer loopback enable failed")
+		dut.Fail("duplex-loopback", "peer loopback enable failed")
 		return
 	}
 	defer setPeerLoopback(false)
@@ -1133,14 +987,14 @@ func testDuplex() {
 	n, err := i2sBus.ReadStereo(rx[:])
 	<-done
 	if err != nil || n != len(rx) {
-		fail("duplex-loopback", "n="+utoa(uint32(n))+" err="+errText(err))
+		dut.Fail("duplex-loopback", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
 		return
 	}
 	matched := checkStereoSequence(rx[:], baseL, baseR)
 	if matched >= 16 {
-		pass("duplex-loopback", "matched="+utoa(uint32(matched))+"/"+utoa(uint32(len(rx))))
+		dut.Pass("duplex-loopback", "matched="+dut.Utoa(uint32(matched))+"/"+dut.Utoa(uint32(len(rx))))
 	} else {
-		fail("duplex-loopback", "matched="+utoa(uint32(matched))+" first="+hex32(rx[0]))
+		dut.Fail("duplex-loopback", "matched="+dut.Utoa(uint32(matched))+" first="+dut.Hex32(rx[0]))
 	}
 }
 
@@ -1152,16 +1006,16 @@ func testMCLK() {
 	}
 	edges, elapsedUS, ok := peerMeasureMCK(50)
 	if !ok || elapsedUS == 0 {
-		fail("mclk-rate", "peer measure failed")
+		dut.Fail("mclk-rate", "peer measure failed")
 		return
 	}
 	mckHz := uint32(uint64(edges) * 1_000_000 / uint64(elapsedUS))
 	mult := (mckHz + 8000) / 16000
 	validMult := mult == 128 || mult == 256 || mult == 384 || mult == 512
-	detail := "mck=" + utoa(mckHz) + "Hz mult=" + utoa(mult) + "x"
+	detail := "mck=" + dut.Utoa(mckHz) + "Hz mult=" + dut.Utoa(mult) + "x"
 	if validMult && withinPct(mckHz, mult*16000, 3) {
-		pass("mclk-rate", detail)
+		dut.Pass("mclk-rate", detail)
 	} else {
-		fail("mclk-rate", detail)
+		dut.Fail("mclk-rate", detail)
 	}
 }

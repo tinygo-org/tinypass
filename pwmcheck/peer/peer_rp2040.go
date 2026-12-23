@@ -10,86 +10,15 @@ import (
 	"device/rp"
 	"machine"
 	"runtime/interrupt"
+
+	"github.com/tinygo-org/tinypass/internal/peer"
 )
 
 const (
-	ctrlBaud      = 115200
-	readTimeoutUS = 200_000
-
 	// Match Pico DUT pins straight across: GP2=PWM, GP6=marker.
-	pinPWM        uint32 = 1 << 2
-	pinMarker     uint32 = 1 << 6
-	pwmSlice7Mask uint32 = 1 << 7
+	pinPWM    uint32 = 1 << 2
+	pinMarker uint32 = 1 << 6
 )
-
-var uart = machine.DefaultUART
-
-func readByte() (byte, bool) {
-	startUS := rp.TIMER.TIMERAWL.Get()
-	for rp.TIMER.TIMERAWL.Get()-startUS < readTimeoutUS {
-		if b, err := uart.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
-func readU16() (uint16, bool) {
-	b0, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	b1, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	return uint16(b0) | uint16(b1)<<8, true
-}
-
-func readU32() (uint32, bool) {
-	var v uint32
-	for i := 0; i < 4; i++ {
-		b, ok := readByte()
-		if !ok {
-			return 0, false
-		}
-		v |= uint32(b) << (8 * i)
-	}
-	return v, true
-}
-
-func writeU16(v uint16) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-}
-
-func writeU32(v uint32) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-	uart.WriteByte(byte(v >> 16))
-	uart.WriteByte(byte(v >> 24))
-}
-
-func startCounter() {
-	rp.RESETS.RESET.ClearBits(rp.RESETS_RESET_PWM)
-	for !rp.RESETS.RESET_DONE.HasBits(rp.RESETS_RESET_DONE_PWM) {
-	}
-	rp.PWM.CH7_CSR.Set(0)
-	rp.PWM.CH7_DIV.Set(1 << 4)
-	rp.PWM.CH7_TOP.Set(0xFFFF)
-	rp.PWM.CH7_CTR.Set(0)
-	rp.PWM.INTR.Set(pwmSlice7Mask)
-	rp.PWM.CH7_CSR.Set(rp.PWM_CH7_CSR_EN)
-}
-
-func stopCounter() {
-	rp.PWM.CH7_CSR.Set(0)
-}
-
-func scaleTo16MHz(ticks uint32) uint32 {
-	cpuHz := uint64(machine.CPUFrequency())
-	return uint32((uint64(ticks)*16_000_000 + cpuHz/2) / cpuHz)
-}
 
 func measureWindow(windowMs uint16) {
 	cpuHz := uint64(machine.CPUFrequency())
@@ -98,7 +27,7 @@ func measureWindow(windowMs uint16) {
 	limitRem := uint16(limitTicks)
 
 	mask := interrupt.Disable()
-	startCounter()
+	peer.StartCounter()
 
 	var (
 		ovf        uint32
@@ -118,8 +47,8 @@ func measureWindow(windowMs uint16) {
 		if cur != prev {
 			ctr := uint16(rp.PWM.CH7_CTR.Get())
 			capOvf := ovf
-			if rp.PWM.INTR.Get()&pwmSlice7Mask != 0 {
-				rp.PWM.INTR.Set(pwmSlice7Mask)
+			if rp.PWM.INTR.Get()&peer.PWMSlice7Mask != 0 {
+				rp.PWM.INTR.Set(peer.PWMSlice7Mask)
 				ovf++
 				if ctr < 0x8000 {
 					capOvf = ovf
@@ -145,8 +74,8 @@ func measureWindow(windowMs uint16) {
 			} else if haveRise {
 				high = ts - lastRise
 			}
-		} else if rp.PWM.INTR.Get()&pwmSlice7Mask != 0 {
-			rp.PWM.INTR.Set(pwmSlice7Mask)
+		} else if rp.PWM.INTR.Get()&peer.PWMSlice7Mask != 0 {
+			rp.PWM.INTR.Set(peer.PWMSlice7Mask)
 			ovf++
 		}
 
@@ -161,19 +90,19 @@ func measureWindow(windowMs uint16) {
 	if rp.SIO.GPIO_IN.Get()&pinPWM != 0 {
 		level = 1
 	}
-	stopCounter()
+	peer.StopCounter()
 	interrupt.Restore(mask)
 
 	if !havePeriod {
 		minPeriod = 0
 	}
-	uart.WriteByte('M')
-	writeU32(edges)
-	writeU32(scaleTo16MHz(period))
-	writeU32(scaleTo16MHz(high))
-	writeU32(scaleTo16MHz(minPeriod))
-	writeU32(scaleTo16MHz(maxPeriod))
-	uart.WriteByte(level)
+	peer.WriteByte('M')
+	peer.WriteU32(edges)
+	peer.WriteU32(peer.ScaleTo16MHz(period))
+	peer.WriteU32(peer.ScaleTo16MHz(high))
+	peer.WriteU32(peer.ScaleTo16MHz(minPeriod))
+	peer.WriteU32(peer.ScaleTo16MHz(maxPeriod))
+	peer.WriteByte(level)
 }
 
 func measureLatency(targetHigh16 uint32, timeoutMs uint16) {
@@ -189,7 +118,7 @@ func measureLatency(targetHigh16 uint32, timeoutMs uint16) {
 	}
 
 	mask := interrupt.Disable()
-	startCounter()
+	peer.StartCounter()
 
 	var (
 		ovf      uint32
@@ -213,8 +142,8 @@ func measureLatency(targetHigh16 uint32, timeoutMs uint16) {
 		if cur != prev {
 			ctr := uint16(rp.PWM.CH7_CTR.Get())
 			capOvf := ovf
-			if rp.PWM.INTR.Get()&pwmSlice7Mask != 0 {
-				rp.PWM.INTR.Set(pwmSlice7Mask)
+			if rp.PWM.INTR.Get()&peer.PWMSlice7Mask != 0 {
+				rp.PWM.INTR.Set(peer.PWMSlice7Mask)
 				ovf++
 				if ctr < 0x8000 {
 					capOvf = ovf
@@ -244,8 +173,8 @@ func measureLatency(targetHigh16 uint32, timeoutMs uint16) {
 					}
 				}
 			}
-		} else if rp.PWM.INTR.Get()&pwmSlice7Mask != 0 {
-			rp.PWM.INTR.Set(pwmSlice7Mask)
+		} else if rp.PWM.INTR.Get()&peer.PWMSlice7Mask != 0 {
+			rp.PWM.INTR.Set(peer.PWMSlice7Mask)
 			ovf++
 		}
 
@@ -256,39 +185,39 @@ func measureLatency(targetHigh16 uint32, timeoutMs uint16) {
 		}
 	}
 
-	stopCounter()
+	peer.StopCounter()
 	interrupt.Restore(mask)
-	uart.WriteByte('L')
-	writeU16(periods)
-	writeU32(scaleTo16MHz(gotHigh))
-	uart.WriteByte(matched)
+	peer.WriteByte('L')
+	peer.WriteU16(periods)
+	peer.WriteU32(peer.ScaleTo16MHz(gotHigh))
+	peer.WriteByte(matched)
 }
 
 func main() {
 	machine.GP2.Configure(machine.PinConfig{Mode: machine.PinInput})
 	machine.GP6.Configure(machine.PinConfig{Mode: machine.PinInput})
-	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	peer.Configure()
 
 	for {
-		cmd, err := uart.ReadByte()
+		cmd, err := peer.UART.ReadByte()
 		if err != nil {
 			continue
 		}
 		switch cmd {
 		case 'P':
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'M':
-			win, ok := readU16()
+			win, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
 			measureWindow(win)
 		case 'L':
-			target, ok := readU32()
+			target, ok := peer.ReadU32()
 			if !ok {
 				break
 			}
-			tout, ok := readU16()
+			tout, ok := peer.ReadU16()
 			if !ok {
 				break
 			}

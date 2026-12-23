@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tinygo-org/tinypass/internal/host"
 	"go.bug.st/serial"
 )
 
@@ -31,7 +32,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	fails := runPortSession(port, 'g', *timeout)
+	fails := host.RunSession(port, host.Options{
+		Cmd:       []byte{'g'},
+		Timeout:   *timeout,
+		IsStarted: isDUTLine,
+	})
 	port.Close()
 
 	if *resetTest {
@@ -52,64 +57,6 @@ func main() {
 
 	if fails > 0 {
 		os.Exit(1)
-	}
-}
-
-func runPortSession(port serial.Port, cmd byte, timeout time.Duration) int {
-	port.ResetInputBuffer()
-	if _, err := port.Write([]byte{cmd}); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-
-	lines := make(chan string)
-	go func() {
-		sc := bufio.NewScanner(port)
-		for sc.Scan() {
-			lines <- strings.TrimSpace(sc.Text())
-		}
-		close(lines)
-	}()
-
-	deadline := time.After(timeout)
-	quiet := time.NewTimer(10 * time.Second)
-	started := false
-	fails := 0
-	for {
-		select {
-		case l, ok := <-lines:
-			if !ok {
-				fmt.Println("port closed")
-				os.Exit(2)
-			}
-			quiet.Reset(10 * time.Second)
-			if l == "" || strings.HasPrefix(l, "# progress") {
-				continue
-			}
-			if l == "READY" {
-				fmt.Println(l)
-				if !started {
-					_, _ = port.Write([]byte{cmd})
-				}
-				continue
-			}
-			if isDUTLine(l) {
-				started = true
-			}
-			fmt.Println(l)
-			if strings.HasPrefix(l, "FAIL") {
-				fails++
-			}
-			if l == "DONE" {
-				return fails
-			}
-		case <-quiet.C:
-			fmt.Println("# no output for 10s")
-			quiet.Reset(10 * time.Second)
-		case <-deadline:
-			fmt.Println("TIMEOUT")
-			os.Exit(2)
-		}
 	}
 }
 
@@ -163,7 +110,11 @@ func waitPortAndRun(portName string, cmd byte, timeout time.Duration) error {
 			time.Sleep(250 * time.Millisecond)
 			continue
 		}
-		fails := runPortSession(port, cmd, time.Until(deadline))
+		fails := host.RunSession(port, host.Options{
+			Cmd:       []byte{cmd},
+			Timeout:   time.Until(deadline),
+			IsStarted: isDUTLine,
+		})
 		port.Close()
 		if fails > 0 {
 			return fmt.Errorf("%d check(s) failed", fails)
