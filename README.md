@@ -21,6 +21,18 @@ or a USB console that hangs when the host stops reading.
   stops reading, closes the port, toggles DTR, changes the line coding or
   floods it with data. Checks that the board keeps running and the data stays
   clean.
+- [pwmcheck](pwmcheck/README.md): a board wired to a peer that measures its
+  PWM output. Checks duty cycle, 0% and 100% levels, inverting, frequency,
+  `SetPeriod` and how quickly a new duty cycle takes effect.
+- [spicheck](spicheck/README.md): a board wired to an SPI target peer. Checks
+  all four SPI modes, bit order, the `Tx` and `Transfer` calls, chip select,
+  baud rate changes and the SCK frequency.
+- [i2ccheck](i2ccheck/README.md): a board wired to an I2C target peer. Checks
+  scans, register reads and writes and repeated START at 100 and 400 kHz, and
+  recovery from a stuck bus, a dropped peer, clock stretching and a busy bus.
+- [i2scheck](i2scheck/README.md): a board wired to a Pico that captures or
+  drives the I2S bus. Checks clock rates, stereo and mono data, channel order,
+  receive mode, external clock, bit alignment, data formats and streaming.
 
 Each directory has its own README with the wiring, flash commands and flags.
 
