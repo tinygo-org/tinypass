@@ -10,12 +10,11 @@ import (
 	"device/rp"
 	"machine"
 	"runtime/interrupt"
+
+	"github.com/tinygo-org/tinypass/internal/peer"
 )
 
 const (
-	ctrlBaud  = 115200
-	idleSpins = 200000
-
 	pinSCK = 2
 	pinWS  = 3
 	pinSD  = 4
@@ -39,53 +38,6 @@ const (
 	instrSetPindir = 0xE081          // set pindirs, 1
 	instrMovPins   = 0xA000          // mov pins, pins
 )
-
-var uart = machine.DefaultUART
-
-func readByte() (byte, bool) {
-	for i := 0; i < idleSpins; i++ {
-		if b, err := uart.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
-func readU16() (uint16, bool) {
-	b0, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	b1, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	return uint16(b0) | uint16(b1)<<8, true
-}
-
-func readU32() (uint32, bool) {
-	lo, ok := readU16()
-	if !ok {
-		return 0, false
-	}
-	hi, ok := readU16()
-	if !ok {
-		return 0, false
-	}
-	return uint32(lo) | uint32(hi)<<16, true
-}
-
-func writeU16(v uint16) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-}
-
-func writeU32(v uint32) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-	uart.WriteByte(byte(v >> 16))
-	uart.WriteByte(byte(v >> 24))
-}
 
 func releasePins() {
 	if rp.RESETS.RESET_DONE.HasBits(rp.RESETS_RESET_DONE_PIO0) {
@@ -287,7 +239,7 @@ func measureClocks(windowMs uint16) {
 	releasePins()
 	resetPIO0()
 	loadCaptureSM(0, 0)
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	windowUS := uint32(windowMs) * 1000
 	if windowUS == 0 {
@@ -377,13 +329,13 @@ func measureClocks(windowMs uint16) {
 		minSlot = 0
 	}
 
-	uart.WriteByte('M')
-	writeU32(sckEdges)
-	writeU32(wsEdges)
-	writeU32(elapsedUS)
-	writeU16(minSlot)
-	writeU16(maxSlot)
-	writeU32(maxWsGapUS)
+	peer.WriteByte('M')
+	peer.WriteU32(sckEdges)
+	peer.WriteU32(wsEdges)
+	peer.WriteU32(elapsedUS)
+	peer.WriteU16(minSlot)
+	peer.WriteU16(maxSlot)
+	peer.WriteU32(maxWsGapUS)
 }
 
 type captureResult struct {
@@ -502,16 +454,16 @@ func runCapture(rxSM uint32, maxFrames uint16, dataBits, std uint8, timeoutMs ui
 }
 
 func writeCaptureReply(tag byte, res captureResult) {
-	uart.WriteByte(tag)
-	writeU16(res.got)
-	writeU16(res.nonZero)
+	peer.WriteByte(tag)
+	peer.WriteU16(res.got)
+	peer.WriteU16(res.nonZero)
 	for i := 0; i < 4; i++ {
-		writeU32(res.frames[i][0])
-		writeU32(res.frames[i][1])
+		peer.WriteU32(res.frames[i][0])
+		peer.WriteU32(res.frames[i][1])
 	}
-	writeU16(res.minSlot)
-	writeU16(res.maxSlot)
-	writeU32(res.maxWsGapUS)
+	peer.WriteU16(res.minSlot)
+	peer.WriteU16(res.maxSlot)
+	peer.WriteU32(res.maxWsGapUS)
 }
 
 // captureTarget handles 'C' maxFrames16 dataBits8 std8 timeoutMs16.
@@ -519,7 +471,7 @@ func captureTarget(maxFrames uint16, dataBits, std uint8, timeoutMs uint16) {
 	releasePins()
 	resetPIO0()
 	loadCaptureSM(0, 0)
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	mask := interrupt.Disable()
 	rp.PIO0.CTRL.Set(1 << 0)
@@ -539,7 +491,7 @@ func streamCheck(wantFrames, baseLeft, baseRight, timeoutMs uint16) {
 	releasePins()
 	resetPIO0()
 	loadCaptureSM(0, 0)
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	timeoutUS := uint32(timeoutMs) * 1000
 	if timeoutUS == 0 {
@@ -662,13 +614,13 @@ func streamCheck(wantFrames, baseLeft, baseRight, timeoutMs uint16) {
 	interrupt.Restore(mask)
 	releasePins()
 
-	uart.WriteByte('S')
-	writeU16(got)
-	writeU16(matched)
-	writeU16(drops)
-	writeU16(repeats)
-	writeU32(maxWsGapUS)
-	writeU16(split)
+	peer.WriteByte('S')
+	peer.WriteU16(got)
+	peer.WriteU16(matched)
+	peer.WriteU16(drops)
+	peer.WriteU16(repeats)
+	peer.WriteU32(maxWsGapUS)
+	peer.WriteU16(split)
 }
 
 // controllerTX handles 'T' rateHz32 frames16 baseLeft16 baseRight16 pinSel8.
@@ -682,7 +634,7 @@ func controllerTX(rateHz uint32, frames, baseLeft, baseRight uint16, pinSel uint
 		sdPin = pinSDI
 	}
 	loadControllerSM0(rateHz, true, sdPin)
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	mask := interrupt.Disable()
 	var sent uint16
@@ -720,8 +672,8 @@ func controllerTX(rateHz uint32, frames, baseLeft, baseRight uint16, pinSel uint
 	interrupt.Restore(mask)
 	releasePins()
 
-	uart.WriteByte('T')
-	writeU16(sent)
+	peer.WriteByte('T')
+	peer.WriteU16(sent)
 }
 
 // extClockCapture handles 'E' rateHz32 maxFrames16 timeoutMs16.
@@ -731,7 +683,7 @@ func extClockCapture(rateHz uint32, maxFrames, timeoutMs uint16) {
 	resetPIO0()
 	loadControllerSM0(rateHz, false, pinSD)
 	loadCaptureSM(1, 8)
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	mask := interrupt.Disable()
 	rp.PIO0.CTRL.Set((1 << 0) | (1 << 1))
@@ -760,7 +712,7 @@ func setLoopback(enable uint8) {
 		rp.PIO0.SM0_INSTR.Set(0)
 		rp.PIO0.CTRL.Set(1 << 0)
 	}
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 }
 
 // measureMCK handles 'K' windowMs16.
@@ -780,7 +732,7 @@ func measureMCK(windowMs uint16) {
 	rp.PIO0.SM0_INSTR.Set(instrMovXInv)
 	rp.PIO0.SM0_INSTR.Set(0)
 
-	uart.WriteByte('K')
+	peer.WriteByte('K')
 
 	windowUS := uint32(windowMs) * 1000
 	if windowUS == 0 {
@@ -801,109 +753,109 @@ func measureMCK(windowMs uint16) {
 	releasePins()
 
 	edges := 0xFFFFFFFF - rem
-	uart.WriteByte('K')
-	writeU32(edges)
-	writeU32(elapsedUS)
+	peer.WriteByte('K')
+	peer.WriteU32(edges)
+	peer.WriteU32(elapsedUS)
 }
 
 func main() {
 	releasePins()
-	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	peer.Configure()
 
 	for {
-		cmd, err := uart.ReadByte()
+		cmd, err := peer.UART.ReadByte()
 		if err != nil {
 			continue
 		}
 		switch cmd {
 		case 'P':
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'M':
-			windowMs, ok := readU16()
+			windowMs, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
 			measureClocks(windowMs)
 		case 'C':
-			maxFrames, ok := readU16()
+			maxFrames, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			dataBits, ok := readByte()
+			dataBits, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
-			std, ok := readByte()
+			std, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
-			timeoutMs, ok := readU16()
+			timeoutMs, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
 			captureTarget(maxFrames, dataBits, std, timeoutMs)
 		case 'S':
-			frames, ok := readU16()
+			frames, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			baseL, ok := readU16()
+			baseL, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			baseR, ok := readU16()
+			baseR, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			timeoutMs, ok := readU16()
+			timeoutMs, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
 			streamCheck(frames, baseL, baseR, timeoutMs)
 		case 'T':
-			rateHz, ok := readU32()
+			rateHz, ok := peer.ReadU32()
 			if !ok {
 				break
 			}
-			frames, ok := readU16()
+			frames, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			baseL, ok := readU16()
+			baseL, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			baseR, ok := readU16()
+			baseR, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			pinSel, ok := readByte()
+			pinSel, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
 			controllerTX(rateHz, frames, baseL, baseR, pinSel)
 		case 'E':
-			rateHz, ok := readU32()
+			rateHz, ok := peer.ReadU32()
 			if !ok {
 				break
 			}
-			maxFrames, ok := readU16()
+			maxFrames, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
-			timeoutMs, ok := readU16()
+			timeoutMs, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
 			extClockCapture(rateHz, maxFrames, timeoutMs)
 		case 'L':
-			enable, ok := readByte()
+			enable, ok := peer.ReadByte()
 			if !ok {
 				break
 			}
 			setLoopback(enable)
 		case 'K':
-			windowMs, ok := readU16()
+			windowMs, ok := peer.ReadU16()
 			if !ok {
 				break
 			}

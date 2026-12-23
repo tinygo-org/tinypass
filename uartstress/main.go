@@ -5,13 +5,11 @@
 package main
 
 import (
-	"bufio"
 	"flag"
-	"fmt"
 	"os"
-	"strings"
 	"time"
 
+	"github.com/tinygo-org/tinypass/internal/host"
 	"go.bug.st/serial"
 )
 
@@ -25,80 +23,36 @@ func main() {
 		os.Exit(2)
 	}
 
-	port, err := serial.Open(*portName, &serial.Mode{BaudRate: 115200})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	defer port.Close()
-	port.ResetInputBuffer()
-
 	cmd := []byte{'g'}
 	if *soak > 0 {
 		n := int(*soak / (5 * time.Second))
 		cmd = []byte{'s', byte(min(max(n, 1), 255))}
 	}
-	if _, err := port.Write(cmd); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-
-	lines := make(chan string)
-	go func() {
-		sc := bufio.NewScanner(port)
-		for sc.Scan() {
-			lines <- strings.TrimSpace(sc.Text())
-		}
-		close(lines)
-	}()
 
 	var loadStop chan struct{}
-	deadline := time.After(*timeout)
-	quiet := time.NewTimer(10 * time.Second)
-	fails := 0
-	for {
-		select {
-		case l, ok := <-lines:
-			if !ok {
-				fmt.Println("port closed")
-				os.Exit(2)
-			}
-			quiet.Reset(10 * time.Second)
+	host.Run(host.Options{
+		PortName:      *portName,
+		Cmd:           cmd,
+		Timeout:       *timeout,
+		NoReadyResend: true,
+		OnLine: func(port serial.Port, l string) bool {
 			switch l {
 			case "# load start":
 				if loadStop == nil {
 					loadStop = make(chan struct{})
 					go flood(port, loadStop)
 				}
-				continue
+				return true
 			case "# load stop":
 				if loadStop != nil {
 					close(loadStop)
 					loadStop = nil
 				}
-				continue
+				return true
 			}
-			if l == "" || strings.HasPrefix(l, "# progress") {
-				continue
-			}
-			fmt.Println(l)
-			if strings.HasPrefix(l, "FAIL") {
-				fails++
-			}
-			if l == "DONE" {
-				if fails > 0 {
-					os.Exit(1)
-				}
-				return
-			}
-		case <-quiet.C:
-			fmt.Println("# no output for 10s")
-			quiet.Reset(10 * time.Second)
-		case <-deadline:
-			fmt.Println("TIMEOUT")
-			os.Exit(2)
-		}
-	}
+			return false
+		},
+	})
 }
 
 // flood writes to the device as fast as it will accept data until stop is

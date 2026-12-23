@@ -13,81 +13,18 @@ package main
 
 import (
 	"device/avr"
-	"machine"
 	"runtime/interrupt"
+
+	"github.com/tinygo-org/tinypass/internal/peer"
 )
 
 const (
-	ctrlBaud  = 115200
-	idleSpins = 40000
-
 	// Timer1 bit masks (ATmega328P datasheet section 16.11).
 	tccr1bCS10  = 1 << 0
 	tccr1bICES1 = 1 << 6
 	tifr1TOV1   = 1 << 0
 	tifr1ICF1   = 1 << 5
 )
-
-var uart = machine.DefaultUART
-
-func readByte() (byte, bool) {
-	for i := 0; i < idleSpins; i++ {
-		if b, err := uart.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
-func readU16() (uint16, bool) {
-	b0, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	b1, ok := readByte()
-	if !ok {
-		return 0, false
-	}
-	return uint16(b0) | uint16(b1)<<8, true
-}
-
-func readU32() (uint32, bool) {
-	var v uint32
-	for i := 0; i < 4; i++ {
-		b, ok := readByte()
-		if !ok {
-			return 0, false
-		}
-		v |= uint32(b) << (8 * i)
-	}
-	return v, true
-}
-
-func writeU16(v uint16) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-}
-
-func writeU32(v uint32) {
-	uart.WriteByte(byte(v))
-	uart.WriteByte(byte(v >> 8))
-	uart.WriteByte(byte(v >> 16))
-	uart.WriteByte(byte(v >> 24))
-}
-
-// readICR1 reads the 16-bit capture register, low byte first per ATmega328P
-// datasheet section 16.3.
-func readICR1() uint16 {
-	lo := avr.ICR1L.Get()
-	hi := avr.ICR1H.Get()
-	return uint16(lo) | uint16(hi)<<8
-}
-
-func readTCNT1() uint16 {
-	lo := avr.TCNT1L.Get()
-	hi := avr.TCNT1H.Get()
-	return uint16(lo) | uint16(hi)<<8
-}
 
 func startTimer1(rising bool) {
 	avr.TCCR1A.Set(0)
@@ -100,10 +37,6 @@ func startTimer1(rising bool) {
 		b |= tccr1bICES1
 	}
 	avr.TCCR1B.Set(b)
-}
-
-func stopTimer1() {
-	avr.TCCR1B.Set(0)
 }
 
 // captureHighPulse arms the falling edge right after reading ICR1 so 100 kHz
@@ -132,7 +65,7 @@ func captureHighPulse() uint32 {
 			for {
 				f2 := avr.TIFR1.Get()
 				if f2&tifr1ICF1 != 0 {
-					fIcr := readICR1()
+					fIcr := peer.ReadICR1()
 					fOvf := ovf
 					if f2&tifr1TOV1 != 0 {
 						avr.TIFR1.Set(tifr1TOV1)
@@ -192,7 +125,7 @@ func measureWindow(windowMs uint16) {
 	for {
 		flags := avr.TIFR1.Get()
 		if flags&tifr1ICF1 != 0 {
-			icr := readICR1()
+			icr := peer.ReadICR1()
 			avr.TIFR1.Set(tifr1ICF1)
 
 			capOvf := ovf
@@ -233,7 +166,7 @@ func measureWindow(windowMs uint16) {
 				avr.TIFR1.Set(tifr1TOV1)
 				ovf++
 			}
-			if ovf >= limitOvf && (ovf > limitOvf || readTCNT1() >= limitRem) {
+			if ovf >= limitOvf && (ovf > limitOvf || peer.ReadTCNT1() >= limitRem) {
 				break
 			}
 		}
@@ -243,19 +176,19 @@ func measureWindow(windowMs uint16) {
 	if havePeriod {
 		high = captureHighPulse()
 	}
-	stopTimer1()
+	peer.StopTimer1()
 	interrupt.Restore(mask)
 
 	if !havePeriod {
 		minPeriod = 0
 	}
-	uart.WriteByte('M')
-	writeU32(edges)
-	writeU32(period)
-	writeU32(high)
-	writeU32(minPeriod)
-	writeU32(maxPeriod)
-	uart.WriteByte(level)
+	peer.WriteByte('M')
+	peer.WriteU32(edges)
+	peer.WriteU32(period)
+	peer.WriteU32(high)
+	peer.WriteU32(minPeriod)
+	peer.WriteU32(maxPeriod)
+	peer.WriteByte(level)
 }
 
 func measureLatency(targetHigh uint32, timeoutMs uint16) {
@@ -290,7 +223,7 @@ func measureLatency(targetHigh uint32, timeoutMs uint16) {
 
 		flags := avr.TIFR1.Get()
 		if flags&tifr1ICF1 != 0 {
-			icr := readICR1()
+			icr := peer.ReadICR1()
 			wasRising := rising
 			rising = !rising
 			if rising {
@@ -338,46 +271,46 @@ func measureLatency(targetHigh uint32, timeoutMs uint16) {
 		}
 
 		if ovf >= limitOvf {
-			if ovf > limitOvf || readTCNT1() >= limitRem {
+			if ovf > limitOvf || peer.ReadTCNT1() >= limitRem {
 				break
 			}
 		}
 	}
 
-	stopTimer1()
+	peer.StopTimer1()
 	interrupt.Restore(mask)
-	uart.WriteByte('L')
-	writeU16(periods)
-	writeU32(gotHigh)
-	uart.WriteByte(matched)
+	peer.WriteByte('L')
+	peer.WriteU16(periods)
+	peer.WriteU32(gotHigh)
+	peer.WriteByte(matched)
 }
 
 func main() {
 	// D8 (PB0, ICP1) and D2 (PD2, marker) as inputs.
 	avr.DDRB.ClearBits(1 << 0)
 	avr.DDRD.ClearBits(1 << 2)
-	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	peer.Configure()
 
 	for {
-		cmd, err := uart.ReadByte()
+		cmd, err := peer.UART.ReadByte()
 		if err != nil {
 			continue
 		}
 		switch cmd {
 		case 'P':
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'M':
-			win, ok := readU16()
+			win, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
 			measureWindow(win)
 		case 'L':
-			target, ok := readU32()
+			target, ok := peer.ReadU32()
 			if !ok {
 				break
 			}
-			tout, ok := readU16()
+			tout, ok := peer.ReadU16()
 			if !ok {
 				break
 			}
