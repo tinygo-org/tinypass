@@ -246,6 +246,8 @@ func cycle() {
 	result("cycle-open-close-running", alive(2*time.Second), "")
 	dut := open(*dutName, 115200)
 	defer dut.Close()
+	// Keep RTS low so DTR=0 does not reset ESP32 USB-Serial/JTAG (ESP32-C3 TRM v1.4 table 30.3-2, page 766).
+	dut.SetRTS(false)
 	n, bad := lines(dut, 2*time.Second)
 	result("cycle-open-close-data", n > 0 && bad == 0, fmt.Sprintf("lines=%d bad=%d", n, bad))
 	for i := 0; i < *cycles*2; i++ {
@@ -266,6 +268,7 @@ func cycle() {
 func control() {
 	dut := open(*dutName, 115200)
 	defer dut.Close()
+	dut.SetRTS(false)
 	rates := []int{9600, 19200, 57600, 115200, 230400, 460800, 921600}
 	rng := rand.New(rand.NewSource(1))
 	for i := 0; i < *cycles*3; i++ {
