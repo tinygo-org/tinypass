@@ -310,7 +310,7 @@ func runSuite() {
 		}{
 			{"sck-100khz", 100_000, false, false},
 			{"sck-50khz", 50_000, false, true},
-			{"sck-min", 11_719, true, false},
+			{"sck-min", 11_719, true, true},
 		}
 		for _, tc := range tests {
 			if tc.needGet && !hasGetBaud {

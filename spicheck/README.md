@@ -86,7 +86,7 @@ Commands arrive as frames, see
 | `txapi` | `Transfer`, write-only `Tx(w, nil)`, read-only `Tx(nil, r)`, and `CS` framing. |
 | `setbaud` | `SetBaudRate` on an enabled bus followed by `GetBaudRate` and a transfer. |
 | `rates` | Steps up from 250 kHz to 2 MHz and reports the highest rate the 16 MHz AVR peer keeps up with. |
-| `sckfreq` | Measures the SCK frequency at 100 kHz, 50 kHz and the 11.7 kHz minimum. It must match `GetBaudRate` within 5% and be no more than 3% above the request. A driver may reject 50 kHz as below its minimum, and the check is then skipped. |
+| `sckfreq` | Measures the SCK frequency at 100 kHz, 50 kHz and the 11.7 kHz minimum. It must match `GetBaudRate` within 5% and be no more than 3% above the request. A driver may reject 50 kHz or 11.7 kHz as below its minimum, and the check is then skipped. |
 
 ## Failure modes
 
