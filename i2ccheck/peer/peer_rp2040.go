@@ -10,10 +10,7 @@ import (
 	"time"
 )
 
-const (
-	idleSpins = 200000
-	faultPin  = machine.GP7
-)
+const faultPin = machine.GP7
 
 var (
 	inRead       bool

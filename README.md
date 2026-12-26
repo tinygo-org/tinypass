@@ -36,6 +36,17 @@ or a USB console that hangs when the host stops reading.
 
 Each directory has its own README with the wiring, flash commands and flags.
 
+## Peer commands
+
+The DUT sends each command to its peer as a frame: `0xA5`, the argument
+count, the command byte, the arguments, and a CRC-8 (polynomial `0x07`) of the
+count, command and arguments. The peer drops bytes outside a valid frame, so
+boot text on the link, such as the ESP32 ROM log, cannot run a command.
+Replies are not framed. `internal/frame` has the encoder and the parser.
+
+Flash the peer and the DUT from the same revision. A peer built before frames
+does not answer, and the DUT reports that the ping failed.
+
 ## Requirements
 
 - Go, to build and run the host programs

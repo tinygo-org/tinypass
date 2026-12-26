@@ -763,99 +763,99 @@ func main() {
 	peer.Configure()
 
 	for {
-		cmd, err := peer.UART.ReadByte()
-		if err != nil {
+		f, ok := peer.Poll()
+		if !ok {
 			continue
 		}
-		switch cmd {
+		switch f.Cmd {
 		case 'P':
 			peer.WriteByte('K')
 		case 'M':
-			windowMs, ok := peer.ReadU16()
+			windowMs, ok := f.U16()
 			if !ok {
 				break
 			}
 			measureClocks(windowMs)
 		case 'C':
-			maxFrames, ok := peer.ReadU16()
+			maxFrames, ok := f.U16()
 			if !ok {
 				break
 			}
-			dataBits, ok := peer.ReadByte()
+			dataBits, ok := f.Byte()
 			if !ok {
 				break
 			}
-			std, ok := peer.ReadByte()
+			std, ok := f.Byte()
 			if !ok {
 				break
 			}
-			timeoutMs, ok := peer.ReadU16()
+			timeoutMs, ok := f.U16()
 			if !ok {
 				break
 			}
 			captureTarget(maxFrames, dataBits, std, timeoutMs)
 		case 'S':
-			frames, ok := peer.ReadU16()
+			frames, ok := f.U16()
 			if !ok {
 				break
 			}
-			baseL, ok := peer.ReadU16()
+			baseL, ok := f.U16()
 			if !ok {
 				break
 			}
-			baseR, ok := peer.ReadU16()
+			baseR, ok := f.U16()
 			if !ok {
 				break
 			}
-			timeoutMs, ok := peer.ReadU16()
+			timeoutMs, ok := f.U16()
 			if !ok {
 				break
 			}
 			streamCheck(frames, baseL, baseR, timeoutMs)
 		case 'T':
-			rateHz, ok := peer.ReadU32()
+			rateHz, ok := f.U32()
 			if !ok {
 				break
 			}
-			frames, ok := peer.ReadU16()
+			frames, ok := f.U16()
 			if !ok {
 				break
 			}
-			baseL, ok := peer.ReadU16()
+			baseL, ok := f.U16()
 			if !ok {
 				break
 			}
-			baseR, ok := peer.ReadU16()
+			baseR, ok := f.U16()
 			if !ok {
 				break
 			}
-			pinSel, ok := peer.ReadByte()
+			pinSel, ok := f.Byte()
 			if !ok {
 				break
 			}
 			controllerTX(rateHz, frames, baseL, baseR, pinSel)
 		case 'E':
-			rateHz, ok := peer.ReadU32()
+			rateHz, ok := f.U32()
 			if !ok {
 				break
 			}
-			maxFrames, ok := peer.ReadU16()
+			maxFrames, ok := f.U16()
 			if !ok {
 				break
 			}
-			timeoutMs, ok := peer.ReadU16()
+			timeoutMs, ok := f.U16()
 			if !ok {
 				break
 			}
 			extClockCapture(rateHz, maxFrames, timeoutMs)
 		case 'L':
-			enable, ok := peer.ReadByte()
+			enable, ok := f.Byte()
 			if !ok {
 				break
 			}
 			setLoopback(enable)
 		case 'K':
-			windowMs, ok := peer.ReadU16()
+			windowMs, ok := f.U16()
 			if !ok {
 				break
 			}

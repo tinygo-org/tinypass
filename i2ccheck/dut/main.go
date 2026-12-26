@@ -40,18 +40,21 @@ func main() {
 	}
 }
 
-func peerCmdOK(cmd ...byte) bool {
+func peerCmdOK(c byte, args ...byte) bool {
 	dut.DrainLink()
-	for _, b := range cmd {
-		dut.WriteLinkByte(b)
+	f := dut.Cmd(c)
+	for _, a := range args {
+		f.Byte(a)
 	}
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func peerStats() (txCount, txNack, wrCount uint8, ok bool) {
 	dut.DrainLink()
-	dut.WriteLinkByte('S')
+	dut.Cmd('S')
+	dut.Send()
 	var buf [4]byte
 	if !dut.ReadLinkBytes(buf[:], 300*time.Millisecond) || buf[0] != 'S' {
 		return 0, 0, 0, false
@@ -63,7 +66,8 @@ func peerStats() (txCount, txNack, wrCount uint8, ok bool) {
 // known is false when the peer cannot detect repeated STARTs.
 func peerRestarts() (n uint8, known, ok bool) {
 	dut.DrainLink()
-	dut.WriteLinkByte('R')
+	dut.Cmd('R')
+	dut.Send()
 	var buf [2]byte
 	if !dut.ReadLinkBytes(buf[:], 300*time.Millisecond) || buf[0] != 'R' {
 		return 0, false, false

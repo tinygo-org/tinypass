@@ -3,38 +3,42 @@
 // Package peer provides common UART and timer helpers for tinypass peers.
 package peer
 
-import "machine"
+import (
+	"machine"
+	"time"
+
+	"github.com/tinygo-org/tinypass/internal/frame"
+)
 
 const CtrlBaud = 115200
 
 var UART = machine.DefaultUART
 
+// frameGap drops a partial frame after the link is idle this long. A whole
+// frame takes under 2 ms at CtrlBaud.
+const frameGap = 20 * time.Millisecond
+
+var (
+	parser   frame.Parser
+	lastByte time.Time
+)
+
+// Poll reads one byte from the link and returns a command when the byte
+// completes a frame. Bytes outside a valid frame are dropped.
+func Poll() (*frame.Frame, bool) {
+	b, err := UART.ReadByte()
+	if err != nil {
+		if parser.Busy() && time.Since(lastByte) > frameGap {
+			parser.Reset()
+		}
+		return nil, false
+	}
+	lastByte = time.Now()
+	return parser.Feed(b)
+}
+
 func Configure() {
 	UART.Configure(machine.UARTConfig{BaudRate: CtrlBaud})
-}
-
-func ReadU16() (uint16, bool) {
-	b0, ok := ReadByte()
-	if !ok {
-		return 0, false
-	}
-	b1, ok := ReadByte()
-	if !ok {
-		return 0, false
-	}
-	return uint16(b0) | uint16(b1)<<8, true
-}
-
-func ReadU32() (uint32, bool) {
-	lo, ok := ReadU16()
-	if !ok {
-		return 0, false
-	}
-	hi, ok := ReadU16()
-	if !ok {
-		return 0, false
-	}
-	return uint32(lo) | uint32(hi)<<16, true
 }
 
 func WriteByte(b byte) {

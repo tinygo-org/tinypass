@@ -72,8 +72,8 @@ type measureReply struct {
 func peerMeasure(windowMs uint16) measureReply {
 	var r measureReply
 	dut.DrainLink()
-	dut.WriteLinkByte('M')
-	dut.PutU16(windowMs)
+	dut.Cmd('M').U16(windowMs)
+	dut.Send()
 	if b, ok := dut.ReadLinkByte(300 * time.Millisecond); !ok || b != 'K' {
 		return r
 	}
@@ -124,22 +124,16 @@ func readCaptureReply(tag byte, timeout time.Duration) captureReply {
 
 func startPeerCapture(maxFrames uint16, dataBits, std uint8, timeoutMs uint16) bool {
 	dut.DrainLink()
-	dut.WriteLinkByte('C')
-	dut.PutU16(maxFrames)
-	dut.WriteLinkByte(dataBits)
-	dut.WriteLinkByte(std)
-	dut.PutU16(timeoutMs)
+	dut.Cmd('C').U16(maxFrames).Byte(dataBits).Byte(std).U16(timeoutMs)
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func startPeerStream(frames, baseL, baseR, timeoutMs uint16) bool {
 	dut.DrainLink()
-	dut.WriteLinkByte('S')
-	dut.PutU16(frames)
-	dut.PutU16(baseL)
-	dut.PutU16(baseR)
-	dut.PutU16(timeoutMs)
+	dut.Cmd('S').U16(frames).U16(baseL).U16(baseR).U16(timeoutMs)
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
@@ -172,12 +166,8 @@ func readStreamReply(timeout time.Duration) streamReply {
 
 func startPeerControllerTX(rateHz uint32, frames, baseL, baseR uint16, pinSel uint8) bool {
 	dut.DrainLink()
-	dut.WriteLinkByte('T')
-	dut.PutU32(rateHz)
-	dut.PutU16(frames)
-	dut.PutU16(baseL)
-	dut.PutU16(baseR)
-	dut.WriteLinkByte(pinSel)
+	dut.Cmd('T').U32(rateHz).U16(frames).U16(baseL).U16(baseR).Byte(pinSel)
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
@@ -192,30 +182,28 @@ func finishPeerControllerTX(timeout time.Duration) (uint16, bool) {
 
 func startPeerExtClock(rateHz uint32, maxFrames, timeoutMs uint16) bool {
 	dut.DrainLink()
-	dut.WriteLinkByte('E')
-	dut.PutU32(rateHz)
-	dut.PutU16(maxFrames)
-	dut.PutU16(timeoutMs)
+	dut.Cmd('E').U32(rateHz).U16(maxFrames).U16(timeoutMs)
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func setPeerLoopback(enable bool) bool {
 	dut.DrainLink()
-	dut.WriteLinkByte('L')
+	var on byte
 	if enable {
-		dut.WriteLinkByte(1)
-	} else {
-		dut.WriteLinkByte(0)
+		on = 1
 	}
+	dut.Cmd('L').Byte(on)
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
 
 func peerMeasureMCK(windowMs uint16) (edges, elapsedUS uint32, ok bool) {
 	dut.DrainLink()
-	dut.WriteLinkByte('K')
-	dut.PutU16(windowMs)
+	dut.Cmd('K').U16(windowMs)
+	dut.Send()
 	if b, ok := dut.ReadLinkByte(300 * time.Millisecond); !ok || b != 'K' {
 		return 0, 0, false
 	}

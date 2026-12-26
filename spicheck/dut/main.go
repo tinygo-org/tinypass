@@ -44,16 +44,12 @@ func pattern(i uint16, seed byte) byte {
 
 func armPeer(mode uint8, lsb bool, count uint16, rxSeed, txSeed byte) bool {
 	dut.DrainLink()
-	dut.WriteLinkByte('X')
-	dut.WriteLinkByte(mode)
+	var lsbByte byte
 	if lsb {
-		dut.WriteLinkByte(1)
-	} else {
-		dut.WriteLinkByte(0)
+		lsbByte = 1
 	}
-	dut.PutU16(count)
-	dut.WriteLinkByte(rxSeed)
-	dut.WriteLinkByte(txSeed)
+	dut.Cmd('X').Byte(mode).Byte(lsbByte).U16(count).Byte(rxSeed).Byte(txSeed)
+	dut.Send()
 	b, ok := dut.ReadLinkByte(300 * time.Millisecond)
 	return ok && b == 'K'
 }
@@ -323,8 +319,8 @@ func runSuite() {
 			}
 			actual := spiActualBaud(tc.req)
 			dut.DrainLink()
-			dut.WriteLinkByte('R')
-			dut.PutU16(1)
+			dut.Cmd('R').U16(1)
+			dut.Send()
 			if b, ok := dut.ReadLinkByte(300 * time.Millisecond); !ok || b != 'K' {
 				dut.Fail(tc.name, "peer did not arm")
 				continue
