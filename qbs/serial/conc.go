@@ -52,11 +52,17 @@ func conc(t *dev.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	// Let the host finish sending, then count what is left.
-	time.Sleep(500 * time.Millisecond)
-	for dev.Serial.Buffered() > 0 {
-		dev.Serial.ReadByte()
-		rx++
+	// Keep draining while the host finishes sending.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if dev.Serial.Buffered() == 0 {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		for dev.Serial.Buffered() > 0 {
+			dev.Serial.ReadByte()
+			rx++
+		}
 	}
 	t.Val("rx", strconv.Itoa(rx))
 }

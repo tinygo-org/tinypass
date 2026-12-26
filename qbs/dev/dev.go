@@ -43,6 +43,28 @@ func (t *T) Val(key, value string) {
 	println("@@VAL", key, value)
 }
 
+// ValHex sends a named byte slice as lowercase hex without allocating the full string.
+func (t *T) ValHex(key string, data []byte) {
+	Serial.Write([]byte("@@VAL "))
+	Serial.Write([]byte(key))
+	Serial.Write([]byte(" "))
+	var buf [64]byte
+	for i := 0; i < len(data); i += 32 {
+		end := i + 32
+		if end > len(data) {
+			end = len(data)
+		}
+		n := 0
+		for _, c := range data[i:end] {
+			buf[n] = hexDigits[c>>4]
+			buf[n+1] = hexDigits[c&15]
+			n += 2
+		}
+		Serial.Write(buf[:n])
+	}
+	Serial.Write([]byte("\n"))
+}
+
 // Raw sends bytes to the host unchanged. The host reads exactly len(data)
 // bytes after the header line.
 func (t *T) Raw(key string, data []byte) {
