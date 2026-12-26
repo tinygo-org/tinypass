@@ -7,20 +7,7 @@ import (
 	"machine"
 )
 
-const (
-	readTimeoutUS        = 200_000
-	PWMSlice7Mask uint32 = 1 << 7
-)
-
-func ReadByte() (byte, bool) {
-	startUS := rp.TIMER.TIMERAWL.Get()
-	for rp.TIMER.TIMERAWL.Get()-startUS < readTimeoutUS {
-		if b, err := UART.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
+const PWMSlice7Mask uint32 = 1 << 7
 
 func StartCounter() {
 	rp.RESETS.RESET.ClearBits(rp.RESETS_RESET_PWM)

@@ -199,25 +199,25 @@ func main() {
 	peer.Configure()
 
 	for {
-		cmd, err := peer.UART.ReadByte()
-		if err != nil {
+		f, ok := peer.Poll()
+		if !ok {
 			continue
 		}
-		switch cmd {
+		switch f.Cmd {
 		case 'P':
 			peer.WriteByte('K')
 		case 'M':
-			win, ok := peer.ReadU16()
+			win, ok := f.U16()
 			if !ok {
 				break
 			}
 			measureWindow(win)
 		case 'L':
-			target, ok := peer.ReadU32()
+			target, ok := f.U32()
 			if !ok {
 				break
 			}
-			tout, ok := peer.ReadU16()
+			tout, ok := f.U16()
 			if !ok {
 				break
 			}

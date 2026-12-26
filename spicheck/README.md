@@ -61,6 +61,8 @@ The program exits 0 if no test failed, 1 if any failed, and 2 on timeout.
 
 The peer runs a command server on its UART at 115200 baud. Values are little
 endian.
+Commands arrive as frames, see
+[Peer commands](../README.md#peer-commands).
 
 | Command | Action |
 | --- | --- |
