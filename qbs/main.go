@@ -11,6 +11,7 @@
 //	compute  results of the same computations on the device and on the host
 //	gc       allocation, collection and fragmentation checks
 //	serial   echo, RX overrun, line and byte transfer on the default serial port
+//	spi      SetBaudRate never picks a rate above the request
 //
 // With -emulator the programs run in the emulator of the target through
 // tinygo run, for example -target wasip1, and no board is needed.
@@ -471,6 +472,7 @@ var classes = []struct {
 	{"compute", nil, evalCompute, false},
 	{"gc", nil, nil, false},
 	{"serial", serialDrivers, evalSerial, true},
+	{"spi", nil, nil, false},
 }
 
 func main() {

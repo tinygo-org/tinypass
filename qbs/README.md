@@ -28,6 +28,13 @@ Classes:
   256 byte values arrive intact (bytes), and output and input work together
   with goroutines and allocation (conc, not built on targets without a
   scheduler)
+- spi: `SetBaudRate` and `GetBaudRate` on the first SPI bus for about 23000
+  rates from 1 Hz to 100 MHz. The rate the driver picks must not be above the
+  request, and `SetBaudRate` may fail only below or above the range that
+  works. No wiring is needed. Skipped when the SPI driver has no
+  `GetBaudRate`. RP2040, RP2350 and RA4M1 have it. SAMD21, ESP32, ESP32-C3,
+  C5, C6, P4 and AVR get it from tinygo-org/tinygo#7572, #7576, #7579 and
+  #7577
 
 Use `-v` to see the values each test sent, `-port` if the board is not found,
 `-tinygo` for a different tinygo binary and `-path-prepend` to put a flashing
