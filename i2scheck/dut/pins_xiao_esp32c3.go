@@ -5,7 +5,7 @@ package main
 import "machine"
 
 var (
-	i2sBus = machine.I2S0
+	i2sBus = &machine.I2S0
 	sckPin = machine.D2
 	wsPin  = machine.D3
 	sdoPin = machine.D4

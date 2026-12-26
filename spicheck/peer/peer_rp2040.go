@@ -81,7 +81,6 @@ func runTargetTransfer(mode, lsb uint8, count uint16, rxSeed, txSeed byte) {
 
 	got := transferBits(count, lsb, cpha, sampleVal, shiftVal, xferStartUS)
 
-	rp.SIO.GPIO_OE_CLR.Set(pinMISO)
 	interrupt.Restore(mask)
 
 	endUS := rp.TIMER.TIMERAWL.Get()
@@ -90,6 +89,7 @@ func runTargetTransfer(mode, lsb uint8, count uint16, rxSeed, txSeed byte) {
 			break
 		}
 	}
+	rp.SIO.GPIO_OE_CLR.Set(pinMISO)
 
 	var wrong uint16
 	for i := uint16(0); i < got; i++ {
