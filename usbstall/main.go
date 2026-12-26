@@ -232,6 +232,11 @@ func lines(p serial.Port, d time.Duration) (n, bad int) {
 	return floodLines(read(p, d))
 }
 
+func drainInput(p serial.Port) {
+	p.ResetInputBuffer()
+	read(p, 100*time.Millisecond)
+}
+
 // cycle opens and closes the port and toggles DTR many times while the
 // device floods, then checks that the device still runs and sends clean data.
 func cycle() {
@@ -248,6 +253,7 @@ func cycle() {
 	defer dut.Close()
 	// Keep RTS low so DTR=0 does not reset ESP32 USB-Serial/JTAG (ESP32-C3 TRM v1.4 table 30.3-2, page 766).
 	dut.SetRTS(false)
+	drainInput(dut)
 	n, bad := lines(dut, 2*time.Second)
 	result("cycle-open-close-data", n > 0 && bad == 0, fmt.Sprintf("lines=%d bad=%d", n, bad))
 	for i := 0; i < *cycles*2; i++ {
@@ -258,6 +264,7 @@ func cycle() {
 		time.Sleep(time.Duration(i%5) * 5 * time.Millisecond)
 	}
 	dut.SetDTR(true)
+	drainInput(dut)
 	n, bad = lines(dut, 2*time.Second)
 	result("cycle-dtr-data", n > 0 && bad == 0, fmt.Sprintf("lines=%d bad=%d", n, bad))
 	result("cycle-dtr-running", alive(2*time.Second), "")
@@ -284,6 +291,7 @@ func control() {
 	dut.SetMode(&serial.Mode{BaudRate: 115200})
 	dut.SetDTR(true)
 	result("control-running", alive(2*time.Second), "")
+	drainInput(dut)
 	n, bad := lines(dut, 2*time.Second)
 	result("control-data", n > 0 && bad == 0, fmt.Sprintf("lines=%d bad=%d", n, bad))
 }
