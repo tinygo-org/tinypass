@@ -4,7 +4,7 @@
 // command server on the control UART at 115200 baud. peer_avr.go and
 // peer_rp2040.go hold the hardware specific parts.
 //
-// Commands:
+// Commands arrive in frames, see internal/frame:
 //
 //	'P'        reply 'K'
 //	'S'        reply 'S', lastTxCount8, lastTxNack8, lastWriteCount8
@@ -18,18 +18,14 @@
 package main
 
 import (
-	"machine"
 	"time"
+
+	"github.com/tinygo-org/tinypass/internal/peer"
 )
 
-const (
-	ctrlBaud = 115200
-	twiAddr  = 0x42
-)
+const twiAddr = 0x42
 
 var (
-	uart = machine.DefaultUART
-
 	ram            [32]byte
 	regPtr         uint8
 	expectReg      = true
@@ -99,16 +95,6 @@ func nextReadByte() byte {
 	return b
 }
 
-func readByte() (byte, bool) {
-	for i := 0; i < idleSpins; i++ {
-		servicePeer()
-		if b, err := uart.ReadByte(); err == nil {
-			return b, true
-		}
-	}
-	return 0, false
-}
-
 func busyWait(d time.Duration) {
 	start := time.Now()
 	for time.Since(start) < d {
@@ -117,32 +103,32 @@ func busyWait(d time.Duration) {
 
 func main() {
 	peerInit()
-	uart.Configure(machine.UARTConfig{BaudRate: ctrlBaud})
+	peer.Configure()
 	enablePeer()
 
 	for {
 		servicePeer()
-		cmd, err := uart.ReadByte()
-		if err != nil {
+		f, ok := peer.Poll()
+		if !ok {
 			continue
 		}
-		switch cmd {
+		switch f.Cmd {
 		case 'P':
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'S':
-			uart.WriteByte('S')
-			uart.WriteByte(lastTxCount)
-			uart.WriteByte(lastTxNack)
-			uart.WriteByte(lastWriteCount)
+			peer.WriteByte('S')
+			peer.WriteByte(lastTxCount)
+			peer.WriteByte(lastTxNack)
+			peer.WriteByte(lastWriteCount)
 		case 'L':
-			hold, ok := readByte()
+			hold, ok := f.Byte()
 			if !ok {
 				break
 			}
 			setFaultLow(hold != 0)
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'D':
-			n, ok := readByte()
+			n, ok := f.Byte()
 			if !ok {
 				break
 			}
@@ -151,30 +137,30 @@ func main() {
 			} else {
 				dropAfter = n
 			}
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'E':
 			enablePeer()
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'H':
 			holdNextRead = true
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'T':
-			n, ok := readByte()
+			n, ok := f.Byte()
 			if !ok {
 				break
 			}
 			stretchTicks = n
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 		case 'B':
-			n, ok := readByte()
+			n, ok := f.Byte()
 			if !ok {
 				break
 			}
-			uart.WriteByte('K')
+			peer.WriteByte('K')
 			holdBusBusy(n)
 		case 'R':
-			uart.WriteByte('R')
-			uart.WriteByte(restartCount())
+			peer.WriteByte('R')
+			peer.WriteByte(restartCount())
 		}
 	}
 }

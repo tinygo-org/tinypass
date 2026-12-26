@@ -231,37 +231,37 @@ func main() {
 	peer.Configure()
 
 	for {
-		cmd, err := peer.UART.ReadByte()
-		if err != nil {
+		f, ok := peer.Poll()
+		if !ok {
 			continue
 		}
-		switch cmd {
+		switch f.Cmd {
 		case 'P':
 			peer.WriteByte('K')
 		case 'X':
-			mode, ok := peer.ReadByte()
+			mode, ok := f.Byte()
 			if !ok {
 				break
 			}
-			lsb, ok := peer.ReadByte()
+			lsb, ok := f.Byte()
 			if !ok {
 				break
 			}
-			count, ok := peer.ReadU16()
+			count, ok := f.U16()
 			if !ok {
 				break
 			}
-			rxSeed, ok := peer.ReadByte()
+			rxSeed, ok := f.Byte()
 			if !ok {
 				break
 			}
-			txSeed, ok := peer.ReadByte()
+			txSeed, ok := f.Byte()
 			if !ok {
 				break
 			}
 			runTargetTransfer(mode, lsb, count, rxSeed, txSeed)
 		case 'R':
-			_, ok := peer.ReadU16()
+			_, ok := f.U16()
 			if !ok {
 				break
 			}

@@ -72,6 +72,8 @@ between revisions, and a mismatch shows up as peer reply timeouts.
 
 The peer runs a command server on UART0 (`GP0`/`GP1`) at 115200 baud. Values
 are little endian.
+Commands arrive as frames, see
+[Peer commands](../README.md#peer-commands).
 
 | Command | Action |
 | --- | --- |

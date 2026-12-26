@@ -6,6 +6,8 @@ package dut
 import (
 	"machine"
 	"time"
+
+	"github.com/tinygo-org/tinypass/internal/frame"
 )
 
 const (
@@ -105,26 +107,31 @@ func ReadLinkBytes(buf []byte, timeout time.Duration) bool {
 	return true
 }
 
-func WriteLinkByte(b byte) {
-	Link.WriteByte(b)
+var (
+	cmd    frame.Builder
+	cmdBuf [frame.MaxLen]byte
+)
+
+// Cmd starts a command for the peer. Add its arguments, then call Send.
+func Cmd(c byte) *frame.Builder {
+	return cmd.Reset(c)
 }
 
-func PutU16(v uint16) {
-	Link.WriteByte(byte(v))
-	Link.WriteByte(byte(v >> 8))
+// Send writes the command started by Cmd to the link as one frame.
+func Send() {
+	n := cmd.Encode(cmdBuf[:])
+	for _, b := range cmdBuf[:n] {
+		Link.WriteByte(b)
+	}
 }
 
-func PutU32(v uint32) {
-	Link.WriteByte(byte(v))
-	Link.WriteByte(byte(v >> 8))
-	Link.WriteByte(byte(v >> 16))
-	Link.WriteByte(byte(v >> 24))
-}
-
+// PingPeer checks that the peer answers. A peer built before command frames
+// does not answer, so reflash it when this fails.
 func PingPeer() bool {
 	for attempt := 0; attempt < 5; attempt++ {
 		DrainLink()
-		Link.WriteByte('P')
+		Cmd('P')
+		Send()
 		if b, ok := ReadLinkByte(200 * time.Millisecond); ok && b == 'K' {
 			return true
 		}

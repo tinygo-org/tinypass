@@ -45,8 +45,8 @@ type measurement struct {
 
 func startMeasure(windowMs uint16) {
 	dut.DrainLink()
-	dut.WriteLinkByte('M')
-	dut.PutU16(windowMs)
+	dut.Cmd('M').U16(windowMs)
+	dut.Send()
 }
 
 func finishMeasure(windowMs uint16) (measurement, bool) {
@@ -299,9 +299,8 @@ func runSuite(useSecondary bool) {
 
 		targetHigh := expectedTicks(period1kHz) * 3 / 4
 		dut.DrainLink()
-		dut.WriteLinkByte('L')
-		dut.PutU32(targetHigh)
-		dut.PutU16(100)
+		dut.Cmd('L').U32(targetHigh).U16(100)
+		dut.Send()
 
 		time.Sleep(5 * time.Millisecond)
 		markerPin.High()

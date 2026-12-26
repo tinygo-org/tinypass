@@ -11,8 +11,6 @@ import (
 )
 
 const (
-	idleSpins = 40000
-
 	// TWI control bits (ATmega328P datasheet section 22.9).
 	twcrTWINT = 1 << 7
 	twcrTWEA  = 1 << 6
