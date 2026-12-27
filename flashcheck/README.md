@@ -27,9 +27,10 @@ This means that the test runs there. It does not mean that every case passes
 with every TinyGo version.
 
 On the Seeed XIAO with TinyGo cb36b80c, `unaligned`, `pieces` and `end` hang, and
-`buffer` and `bounds` fail. The other cases pass. An unaligned write causes a hard
-fault on this chip, and other Cortex-M0 boards can hang in the same way. The 1200
-baud reset does not work after that, so press the reset button.
+`buffer` and `bounds` fail. The other cases pass. tinygo-org/tinygo#7603 fixes
+these failures. An unaligned write causes a hard fault on this chip, and other
+Cortex-M0 boards can hang in the same way. The 1200 baud reset does not work after
+that. The XIAO has no reset button, so short its RST pads or replug the board.
 
 SAMD51, nRF, STM32 and Teensy boards are not tested. The program builds for some
 of them, but it never ran there, and cases may fail or hang. Have a way to flash
