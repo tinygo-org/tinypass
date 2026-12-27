@@ -16,8 +16,13 @@ func (console) ReadByte() (byte, error) {
 	return machine.Serial.ReadByte()
 }
 
+// Println waits until USB CDC has sent the line. It sends from interrupts, and a
+// line before a crash would be lost.
 func (console) Println(line string) {
 	println(line)
+	if s, ok := any(machine.Serial).(interface{ Flush() }); ok {
+		s.Flush()
+	}
 }
 
 func main() {

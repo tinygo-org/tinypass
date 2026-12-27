@@ -129,8 +129,10 @@ func (t *test) mark(blocks []int64) bool {
 func (t *test) writeMark(off int64) bool {
 	t.seed++
 	t.writes++
+	call := "WriteAt off=" + hex(off) + " len=" + itoa(t.writeBlock)
+	t.progress(call)
 	if _, err := t.flash.WriteAt(load(0, int(t.writeBlock), 0, t.seed), off); err != nil {
-		t.fail("error", "WriteAt off="+hex(off)+" len="+itoa(t.writeBlock)+" err="+errText(err))
+		t.fail("error", call+" err="+errText(err))
 		return false
 	}
 	t.written = append(t.written, region{off, t.writeBlock, t.seed})
@@ -297,8 +299,10 @@ func (t *test) readInto(at, length int, off int64) {
 	for i := range data {
 		data[i] = guard
 	}
+	call := "ReadAt off=" + hex(off) + " len=" + strconv.Itoa(length) + " odd=" + strconv.FormatBool(at == 1)
+	t.progress(call)
 	n, err := t.readAt(data[at:at+length], off)
-	result := "ReadAt off=" + hex(off) + " len=" + strconv.Itoa(length) + " odd=" + strconv.FormatBool(at == 1) + " n=" + strconv.Itoa(n) + " err=" + errText(err)
+	result := call + " n=" + strconv.Itoa(n) + " err=" + errText(err)
 	if n != length || err != nil {
 		t.fail("read", result)
 		return
@@ -386,14 +390,15 @@ func end(t *test) {
 
 func (t *test) empty(name string, call func([]byte, int64) (int, error), off int64) {
 	for _, p := range [][]byte{nil, data[:0]} {
+		t.progress(name + " off=" + hex(off) + " len=0")
 		if n, err := call(p, off); n != 0 || err != nil {
 			t.fail("empty", name+" off="+hex(off)+" len=0 n="+strconv.Itoa(n)+" err="+errText(err)+" want n=0 err=nil")
 		}
 	}
 }
 
-// bounds writes only 0xff, which leaves the flash unchanged if the driver does
-// not refuse the write. In front of the range it writes whole write blocks.
+// bounds writes only 0xff, which leaves plain NOR flash unchanged if the driver
+// does not refuse the write. In front of the range it writes whole write blocks.
 func bounds(t *test) {
 	filled := false
 	for _, c := range [][2]int64{
@@ -412,9 +417,12 @@ func bounds(t *test) {
 		for i := range p {
 			p[i] = erased
 		}
+		where := " off=" + hex(c[0]) + " len=" + itoa(c[1])
+		t.progress("WriteAt" + where)
 		n, err := t.flash.WriteAt(p, c[0])
 		t.outOfRange("WriteAt", c, n, err, inside)
-		filled = t.unchanged("neighbour", "WriteAt off="+hex(c[0])+" len="+itoa(c[1]))
+		filled = t.unchanged("neighbour", "WriteAt"+where)
+		t.progress("ReadAt" + where)
 		n, err = t.flash.ReadAt(p, c[0])
 		t.outOfRange("ReadAt", c, n, err, inside)
 	}

@@ -36,31 +36,52 @@ func main() {
 		cmd = checks.CmdWrong
 	}
 	var failed []string
-	for _, name := range names {
+	for i, name := range names {
 		port, err := serial.Open(*portName, &serial.Mode{BaudRate: 115200})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		if !runCase(port, cmd, name) {
+		onTimeout := func(last string) {
+			if last != "" {
+				fmt.Println("last call:", last)
+			}
+			fmt.Print(summary(names, i+1, append(failed, name)))
+		}
+		if !runCase(port, cmd, name, onTimeout) {
 			failed = append(failed, name)
 		}
 		port.Close()
 	}
-	fmt.Printf("%d of %d cases passed\n", len(names)-len(failed), len(names))
+	fmt.Print(summary(names, len(names), failed))
 	if len(failed) > 0 {
-		fmt.Println("not passed:", strings.Join(failed, " "))
 		os.Exit(1)
 	}
 }
 
+// summary counts the cases that passed and lists the others. Only the first ran
+// cases were started.
+func summary(names []string, ran int, failed []string) string {
+	s := fmt.Sprintf("%d of %d cases passed\n", ran-len(failed), len(names))
+	if len(failed) > 0 {
+		s += "not passed: " + strings.Join(failed, " ") + "\n"
+	}
+	if ran < len(names) {
+		s += "not run: " + strings.Join(names[ran:], " ") + "\n"
+	}
+	return s
+}
+
 // runCase returns true if the board printed a PASS line and no FAIL line for this
-// case. The program exits if the board does not end the case.
-func runCase(port serial.Port, cmd, name string) bool {
+// case. If the board does not end the case, it calls onTimeout with the last call
+// that the board reported, and the program exits.
+func runCase(port serial.Port, cmd, name string, onTimeout func(last string)) bool {
 	running, passed, ended := false, false, false
+	last := ""
 	fails := host.RunSession(port, host.Options{
 		Cmd:       []byte("\n" + cmd + name + "\n"),
 		Timeout:   time.Minute,
+		OnTimeout: func() { onTimeout(last) },
 		IsStarted: func(line string) bool { return line == "RUN "+name },
 		// RunSession repeats the command for each READY, so a short case can run
 		// twice. Its second output belongs to no session and is skipped here.
@@ -68,6 +89,8 @@ func runCase(port serial.Port, cmd, name string) bool {
 			switch {
 			case line == "RUN "+name:
 				running = true
+			case running && strings.HasPrefix(line, checks.Progress):
+				last = strings.TrimPrefix(line, checks.Progress)
 			case strings.HasPrefix(line, "PASS "+name+" "):
 				passed = true
 			case strings.HasPrefix(line, "END "+name+" "):

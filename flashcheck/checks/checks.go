@@ -50,8 +50,6 @@ const (
 	erased   = 0xff
 	// maxPrinted limits the lines for each kind of failure in one case.
 	maxPrinted = 3
-	// progressWrites is how often a line tells the host that the board runs.
-	progressWrites = 50
 )
 
 // region is a range of the flash that holds pattern bytes.
@@ -168,9 +166,12 @@ func Run(c Case, flash Flash, print func(string), wrong bool) int {
 	return fails
 }
 
-// progress tells the host that the board is still running, and what comes next.
+// Progress starts the line that the board prints before each read, write and erase.
+// Reads that check a longer range share one line.
+const Progress = "# progress "
+
 func (t *test) progress(next string) {
-	t.print("# progress " + next)
+	t.print(Progress + next)
 }
 
 func (t *test) eraseBlocks(start, length int64) error {
@@ -202,6 +203,9 @@ func (t *test) readAt(p []byte, off int64) (int, error) {
 // diff compares [off, off+length) with what was written. It returns the number
 // of wrong bytes and describes the first one.
 func (t *test) diff(off, length int64) (bad int64, first string) {
+	if length > 0 {
+		t.progress("ReadAt from " + hex(off) + " to " + hex(off+length))
+	}
 	for length > 0 {
 		p := chunk[:min(length, int64(len(chunk)))]
 		for i := range p {
@@ -289,9 +293,7 @@ func (t *test) checkCaller(call string, at, n, seed int) {
 func (t *test) write(p []byte, off int64, seed int) (clean bool, err error) {
 	length := int64(len(p))
 	call := "WriteAt off=" + hex(off) + " len=" + itoa(length)
-	if t.writes%progressWrites == 0 {
-		t.progress(call)
-	}
+	t.progress(call)
 	n, err := t.flash.WriteAt(p, off)
 	t.writes++
 	result := call + " n=" + strconv.Itoa(n) + " err=" + errText(err)

@@ -52,8 +52,25 @@ func TestRunCase(t *testing.T) {
 		{"pass after a repeated case that failed", sizeFail + erasePass, true},
 		{"pass after the end of a repeated case", "END size 0 0ms\nDONE\n" + erasePass, true},
 	} {
-		if got := runCase(textPort{Reader: strings.NewReader(c.output)}, checks.CmdRun, "erase"); got != c.want {
+		if got := runCase(textPort{Reader: strings.NewReader(c.output)}, checks.CmdRun, "erase", nil); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}
+
+func TestSummary(t *testing.T) {
+	names := []string{"size", "erase", "end"}
+	for _, c := range []struct {
+		ran    int
+		failed []string
+		want   string
+	}{
+		{3, nil, "3 of 3 cases passed\n"},
+		{3, []string{"erase"}, "2 of 3 cases passed\nnot passed: erase\n"},
+		{2, []string{"erase"}, "1 of 3 cases passed\nnot passed: erase\nnot run: end\n"},
+	} {
+		if got := summary(names, c.ran, c.failed); got != c.want {
+			t.Errorf("ran %d: got %q", c.ran, got)
 		}
 	}
 }

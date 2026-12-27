@@ -10,8 +10,8 @@ each kind of failure, so one run can show several bugs.
 **The test erases data.** It uses erase blocks at the start, at the end and in
 the middle of the range of `machine.Flash`. Files or settings that a program
 stored there are lost. The `bounds` case also tries to write `0xff` just outside
-this range, which leaves flash with data unchanged if the driver does not refuse
-it.
+this range. If the driver does not refuse it, plain NOR flash stays unchanged. This
+does not hold for flash with ECC, as in some STM32 chips.
 
 Boards without `machine.Flash`, such as AVR boards, do not build this test.
 
@@ -21,13 +21,19 @@ Boards without `machine.Flash`, such as AVR boards, do not build this test.
 - Adafruit Feather ESP32 V2, LilyGO T3 V1.6.1, NodeMCU ESP-32S
 - ESP32-C3 Super Mini, Waveshare ESP32-C6-LCD-1.47
 - Waveshare ESP32-S3-Touch-LCD-1.47 and ESP32-S3-DEV-KIT-N16R8
+- Seeed XIAO (SAMD21)
 
 This means that the test runs there. It does not mean that every case passes
 with every TinyGo version.
 
-SAMD21, SAMD51, nRF, STM32 and Teensy boards are not tested. The program builds
-for some of them, but it never ran there, and cases may fail or hang. Have a way
-to flash the board again before you try.
+On the Seeed XIAO with TinyGo cb36b80c, `unaligned`, `pieces` and `end` hang, and
+`buffer` and `bounds` fail. The other cases pass. An unaligned write causes a hard
+fault on this chip, and other Cortex-M0 boards can hang in the same way. The 1200
+baud reset does not work after that, so press the reset button.
+
+SAMD51, nRF, STM32 and Teensy boards are not tested. The program builds for some
+of them, but it never ran there, and cases may fail or hang. Have a way to flash
+the board again before you try.
 
 ## Run
 
@@ -47,7 +53,9 @@ to flash the board again before you try.
 Without case names it runs all cases.
 
 The program stops when a case takes longer than a minute, for example because the
-board crashed. Reset the board and run the other cases by name.
+board crashed. It then prints the last call that the board reported and which
+cases passed, failed and did not run. Reset the board and run the other cases by
+name.
 
 Pass `-wrong` to check the test itself. Each case then expects one wrong value,
 so every case must fail.
