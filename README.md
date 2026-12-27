@@ -14,6 +14,9 @@ or a USB console that hangs when the host stops reading.
 - [qbs](qbs/README.md): quick, broad, shallow tests for one connected board,
   an emulator, or a native binary. Covers timing, computation compared with
   the host, the garbage collector and the serial console.
+- [flashcheck](flashcheck/README.md): one board, no wires. Erases, writes and
+  reads `machine.Flash` at block, page and word boundaries and at the end of the
+  range. It erases data stored in the flash.
 - [uartstress](uartstress/README.md): two boards wired UART to UART. Stresses
   the UART driver with many baud rates, long streams, sleep, reconfiguration,
   GC and USB load.

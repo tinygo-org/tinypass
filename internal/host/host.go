@@ -21,6 +21,8 @@ type Options struct {
 	IsStarted      func(string) bool
 	OnLine         func(serial.Port, string) bool
 	NoReadyResend  bool
+	// OnTimeout runs before a timeout ends the program.
+	OnTimeout func()
 }
 
 // Run opens opts.PortName at 115200 baud, runs one session, and exits 0 if no
@@ -118,6 +120,9 @@ func RunSession(port serial.Port, opts Options) int {
 			quiet.Reset(10 * time.Second)
 		case <-deadline:
 			fmt.Println("TIMEOUT")
+			if opts.OnTimeout != nil {
+				opts.OnTimeout()
+			}
 			os.Exit(2)
 		}
 	}
