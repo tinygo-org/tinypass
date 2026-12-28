@@ -22,21 +22,25 @@ type Flash interface {
 type Case struct {
 	Name string
 	Info string
-	run  func(t *test)
+	// OnRequest cases can erase the running program or hang the board.
+	OnRequest bool
+	run       func(t *test)
 }
 
 // Cases lists all cases in the order in which the host runs them.
 var Cases = []Case{
-	{"size", "the sizes fit together", size},
-	{"erase", "erasing 0 to 3, 5 and 17 blocks, and only these", erase},
-	{"address", "blocks far apart do not affect each other", address},
-	{"aligned", "writes that start and end on a write block", aligned},
-	{"read", "reads of many lengths, and only into p", read},
-	{"unaligned", "writes around 4 byte words and 256 byte pages", unaligned},
-	{"buffer", "the memory of the caller stays unchanged", buffer},
-	{"pieces", "many small writes one after the other", pieces},
-	{"end", "writes up to the last byte, and writes of length 0", end},
-	{"bounds", "reads and writes outside the range fail", bounds},
+	{"size", "the sizes fit together", false, size},
+	{"erase", "erasing 0 to 3, 5 and 17 blocks, and only these", false, erase},
+	{"address", "blocks far apart do not affect each other", false, address},
+	{"aligned", "writes that start and end on a write block", false, aligned},
+	{"read", "reads of many lengths, and only into p", false, read},
+	{"unaligned", "writes around 4 byte words and 256 byte pages", false, unaligned},
+	{"buffer", "the memory of the caller stays unchanged", false, buffer},
+	{"pieces", "many small writes one after the other", false, pieces},
+	{"end", "writes up to the last byte, and writes of length 0", false, end},
+	{"bounds", "reads and writes outside the range fail", false, bounds},
+	{"outside", "erasing outside the range fails", true, outside},
+	{"constant", "writing data that is stored in the flash", true, constant},
 }
 
 const (

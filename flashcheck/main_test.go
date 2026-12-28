@@ -13,7 +13,7 @@ func TestSelect(t *testing.T) {
 	if got, err := selectCases(nil); err != nil || strings.Join(got, " ") != "size erase address aligned read unaligned buffer pieces end bounds" {
 		t.Errorf("default cases: %v %v", got, err)
 	}
-	if got, err := selectCases([]string{"erase", "size"}); err != nil || strings.Join(got, " ") != "size erase" {
+	if got, err := selectCases([]string{"constant", "size"}); err != nil || strings.Join(got, " ") != "size constant" {
 		t.Errorf("named cases: %v %v", got, err)
 	}
 	if _, err := selectCases([]string{"size", "typo"}); err == nil {
