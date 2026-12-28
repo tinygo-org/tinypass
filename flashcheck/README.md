@@ -48,15 +48,20 @@ the board again before you try.
 2. Run the host program:
 
    ```
-   go run ./flashcheck -port <usb-port> [-wrong] [case ...]
+   go run ./flashcheck -port <usb-port> [-esp32-reset] [-wrong] [case ...]
    ```
 
 Without case names it runs all cases.
 
-The program stops when a case takes longer than a minute, for example because the
-board crashed. It then prints the last call that the board reported and which
-cases passed, failed and did not run. Reset the board and run the other cases by
-name.
+A case fails when the board restarts during it, when it takes longer than a
+minute or when the port closes, for example because the board crashed. The host
+then prints the last call that the board reported and goes on with the next
+case. A case also fails when the board is not ready again after it. If the board
+does not come back, the other cases do not run. At the end the program prints
+which cases passed, failed and did not run.
+
+Pass `-esp32-reset` for all ESP32 boards. The host then resets the board through
+DTR and RTS after a crash. Other boards that hang need a manual reset.
 
 Pass `-wrong` to check the test itself. Each case then expects one wrong value,
 so every case must fail.
@@ -137,8 +142,8 @@ Offsets count from the start of `machine.Flash`.
 | `empty` | A read or write of length 0 failed. |
 
 The program exits 0 only if every case passed, 1 if not, and 2 for wrong
-arguments or when the board does not answer in time. A skipped case checked
-nothing, so it also gives 1.
+arguments or when cases did not run because the board does not answer. A skipped
+case checked nothing, so it also gives 1.
 
 ## Limits
 
@@ -154,6 +159,7 @@ nothing, so it also gives 1.
 - `address` uses only blocks at powers of two and the last one. No read or write
   is longer than 1100 bytes. The result of `EraseBlocks` is checked only for the
   lengths in the table.
+- A board that restarts by itself after a case is not noticed.
 
 ## Adding a case
 

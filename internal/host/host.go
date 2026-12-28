@@ -21,8 +21,9 @@ type Options struct {
 	IsStarted      func(string) bool
 	OnLine         func(serial.Port, string) bool
 	NoReadyResend  bool
-	// OnTimeout runs before a timeout ends the program.
-	OnTimeout func()
+	// OnAbort, if set, runs after a write error, a timeout or a closed port.
+	// RunSession then returns a failure instead of ending the program.
+	OnAbort func()
 }
 
 // Run opens opts.PortName at 115200 baud, runs one session, and exits 0 if no
@@ -42,12 +43,13 @@ func Run(opts Options) {
 }
 
 // RunSession drives one DUT test session on an already-open serial port and
-// returns the count of FAIL lines. It exits 2 on write error, port close, or timeout.
+// returns the count of FAIL lines. Without opts.OnAbort it exits 2 on write
+// error, port close, or timeout.
 func RunSession(port serial.Port, opts Options) int {
 	port.ResetInputBuffer()
 	if _, err := port.Write(opts.Cmd); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return abort(opts, 0)
 	}
 
 	ignore := opts.IgnorePrefixes
@@ -75,7 +77,7 @@ func RunSession(port serial.Port, opts Options) int {
 		case l, ok := <-lines:
 			if !ok {
 				fmt.Println("port closed")
-				os.Exit(2)
+				return abort(opts, fails)
 			}
 			quiet.Reset(10 * time.Second)
 			if opts.OnLine != nil && opts.OnLine(port, l) {
@@ -120,12 +122,18 @@ func RunSession(port serial.Port, opts Options) int {
 			quiet.Reset(10 * time.Second)
 		case <-deadline:
 			fmt.Println("TIMEOUT")
-			if opts.OnTimeout != nil {
-				opts.OnTimeout()
-			}
-			os.Exit(2)
+			return abort(opts, fails)
 		}
 	}
+}
+
+// abort ends a session that the DUT did not finish.
+func abort(opts Options, fails int) int {
+	if opts.OnAbort == nil {
+		os.Exit(2)
+	}
+	opts.OnAbort()
+	return fails + 1
 }
 
 func hasAnyPrefix(s string, prefixes []string) bool {
