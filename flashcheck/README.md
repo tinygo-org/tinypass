@@ -51,7 +51,7 @@ the board again before you try.
    go run ./flashcheck -port <usb-port> [-esp32-reset] [-wrong] [case ...]
    ```
 
-Without case names it runs all cases.
+Without case names it runs all cases except `outside` and `constant`.
 
 A case fails when the board restarts during it, when it takes longer than a
 minute or when the port closes, for example because the board crashed. The host
@@ -81,10 +81,32 @@ so every case must fail.
 | `pieces` | A block of data written in pieces of 1, 3, 5 and 7 bytes, one after the other. |
 | `end` | Writes that end at the last byte. Reads and writes of length 0, which must not change the flash. |
 | `bounds` | `ReadAt` and `WriteAt` fail before, across and after the range, and at offset `1<<32`. The writes do not change the first block and the last 4096 bytes. |
+| `outside` | `EraseBlocks` fails before, across and after the range, and for a negative length. It does not change the first block and the last 4096 bytes. |
+| `constant` | `WriteAt` with a constant that is stored in the flash, then with the same data in RAM. |
 
 Most cases use the last 4096 bytes of the range and compare all of them after
 every write. Each case erases its part of the flash first and checks that it is
 erased.
+
+`outside` and `constant` run only when they are named:
+
+```
+go run ./flashcheck -port <usb-port> outside
+```
+
+**A driver without a range check can erase the program in `outside`**, or a
+bootloader that is stored in the flash. A board with its bootloader in ROM, such
+as RP2040, RP2350 and ESP32, can then be flashed again, maybe only with the
+boot button. Other boards may need a debug probe. The case stops at the first
+erase that is not refused or that changes data.
+In TinyGo `6531f3e7`, `EraseBlocks` has no range check on SAMD21, SAMD51 and
+STM32. tinygo-org/tinygo#7603 adds it for SAMD21.
+
+With the flash drivers of TinyGo `d3408298`, `constant` hangs on Pico and
+Pico 2. It did not return within 8 seconds, and a watchdog added for the
+measurement restarted the board. It passes on the Feather ESP32 V2, LilyGO T3,
+ESP32-C3, C6 and both S3 boards. On the Pico boards, `[]byte(s)` and `go:embed`
+give data in RAM, so the case needs `unsafe` to write from the flash.
 
 One run without failures erases 110 blocks on a 4 MB flash with erase blocks of
 4096 bytes. The last block is erased 38 times, the others up to 8 times. With
@@ -153,8 +175,8 @@ case checked nothing, so it also gives 1.
 - Nothing else runs during the test, no interrupts and no second core.
 - The USB controller of the ESP32-C3, C6 and S3 drops output when the host does not
   read it in time. A lost line can fail a case.
-- `bounds` looks for changes only in the first block and in the last 4096 bytes of
-  the range.
+- `bounds` and `outside` look for changes only in the first block and in the last
+  4096 bytes of the range.
 - It compares the sizes with each other, not with the chip. A size that is too
   small is only visible in the `# size=` line.
 - `address` uses only blocks at powers of two and the last one. No read or write

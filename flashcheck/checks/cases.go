@@ -1,6 +1,9 @@
 package checks
 
-import "strconv"
+import (
+	"strconv"
+	"unsafe"
+)
 
 const pageSize = 256
 
@@ -435,5 +438,72 @@ func (t *test) outOfRange(name string, c [2]int64, n int, err error, inside int6
 	}
 	if n < 0 || int64(n) > inside {
 		t.fail("count", result+" want n<="+itoa(inside))
+	}
+}
+
+// outside stops at the first erase that is not refused or changes data, because
+// the next one may erase the program.
+func outside(t *test) {
+	if !t.fill() {
+		return
+	}
+	blocks := t.size / t.eraseBlock
+	for _, c := range [][2]int64{{blocks, 1}, {blocks - 1, 2}, {1 << 32 / t.eraseBlock, 1}, {-1, 1}, {0, -1}} {
+		call := "EraseBlocks start=" + itoa(c[0]) + " len=" + itoa(c[1])
+		t.progress(call)
+		if err := t.flash.EraseBlocks(c[0], c[1]); err == nil {
+			t.fail("no-error", call+" err=nil want an error, blocks="+itoa(blocks))
+			return
+		}
+		if !t.unchanged("neighbour", call) {
+			return
+		}
+	}
+}
+
+const (
+	line64  = "This constant stays in the flash, and WriteAt gets it from there"
+	line256 = line64 + line64 + line64 + line64
+	text    = line256 + line256
+)
+
+// constant writes text from where the compiler stored it, then from RAM.
+// The program reads text only after the first write.
+func constant(t *test) {
+	if !t.clear() {
+		return
+	}
+	p := unsafe.Slice(unsafe.StringData(text), len(text)/int(t.writeBlock)*int(t.writeBlock))
+	t.print("# constant at " + hex(int64(uintptr(unsafe.Pointer(&p[0])))))
+	t.writeText("constant", p, t.area)
+	t.writeText("RAM", data[:copy(data[:], p)], t.area+int64(len(text)))
+}
+
+func (t *test) writeText(source string, p []byte, off int64) {
+	call := "WriteAt off=" + hex(off) + " len=" + strconv.Itoa(len(p)) + " from " + source
+	t.progress(call)
+	n, err := t.flash.WriteAt(p, off)
+	t.writes++
+	result := call + " n=" + strconv.Itoa(n) + " err=" + errText(err)
+	if n != len(p) || err != nil {
+		t.fail("error", result)
+		return
+	}
+	got := data[maxWrite:][:len(p)]
+	t.progress("ReadAt off=" + hex(off) + " len=" + strconv.Itoa(len(p)))
+	if n, err := t.readAt(got, off); err != nil || n != len(got) {
+		t.fail("read", "ReadAt off="+hex(off)+" n="+strconv.Itoa(n)+" err="+errText(err))
+		return
+	}
+	for i := range got {
+		want := text[i]
+		if t.wrong {
+			t.wrong = false
+			want ^= 1
+		}
+		if got[i] != want {
+			t.fail("data", result+" first at "+hex(off+int64(i))+" want="+hex(int64(want))+" got="+hex(int64(got[i])))
+			return
+		}
 	}
 }

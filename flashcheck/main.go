@@ -178,15 +178,20 @@ func usage() {
 	flag.PrintDefaults()
 	fmt.Fprintln(os.Stderr, "cases:")
 	for _, c := range checks.Cases {
-		fmt.Fprintf(os.Stderr, "  %-10s %s\n", c.Name, c.Info)
+		note := ""
+		if c.OnRequest {
+			note = " (runs only when named, see README.md)"
+		}
+		fmt.Fprintf(os.Stderr, "  %-10s %s%s\n", c.Name, c.Info, note)
 	}
 }
 
-// selectCases returns the named cases in the order of checks.Cases, or all.
+// selectCases returns the named cases in the order of checks.Cases, or all
+// that are safe to run.
 func selectCases(args []string) ([]string, error) {
 	var names []string
 	for _, c := range checks.Cases {
-		if slices.Contains(args, c.Name) || len(args) == 0 {
+		if slices.Contains(args, c.Name) || len(args) == 0 && !c.OnRequest {
 			names = append(names, c.Name)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 var errSim = errors.New("simulated error")
@@ -257,6 +258,30 @@ func TestWrongExpectation(t *testing.T) {
 	}
 }
 
+// TestOutsideStops checks that outside erases no more after a refused erase
+// changed data, or after one was not refused.
+func TestOutsideStops(t *testing.T) {
+	for _, refused := range []bool{true, false} {
+		s := newSim(smallSim, 4, 4096)
+		calls := 0
+		s.erase = func(s *simFlash, start, length int64) error {
+			if !s.outside(start*4096, length*4096) {
+				return goodErase(s, start, length)
+			}
+			calls++
+			if refused {
+				s.blank(0, 1)
+				return errSim
+			}
+			return nil
+		}
+		runCase(t, s, "outside", false)
+		if calls != 1 {
+			t.Errorf("refused=%v: %d erases outside the range", refused, calls)
+		}
+	}
+}
+
 // chunkedWrite writes only the first bytes of each call.
 func chunkedWrite(limit int) func(*simFlash, []byte, int64) (int, error) {
 	return checked(func(s *simFlash, p []byte, off int64) (int, error) {
@@ -403,6 +428,24 @@ var bugs = []bug{
 			return n, err
 		}
 	}, "aligned:data", "size erase address read pieces end"},
+	{"write from the flash", 4, func(s *simFlash) {
+		s.write = checked(func(s *simFlash, p []byte, off int64) (int, error) {
+			n := len(p)
+			if unsafe.StringData(text) == &p[0] {
+				p = make([]byte, n)
+			}
+			s.program(off, p)
+			return n, nil
+		})
+	}, "constant:data", "size erase address aligned read unaligned buffer pieces end bounds outside"},
+	{"second read of constant returns nothing", 4, func(s *simFlash) {
+		s.read = func(s *simFlash, p []byte, off int64) (int, error) {
+			if len(p) == len(text) && off%4096 == int64(len(text)) {
+				return 0, nil
+			}
+			return goodRead(s, p, off)
+		}
+	}, "constant:read", ""},
 	{"old cache for the second erased block", 4, func(s *simFlash) {
 		var block int64 = -1
 		var old [4096]byte
@@ -613,12 +656,45 @@ var bugs = []bug{
 	}, "erase:data address:data", "size read"},
 	{"write up to the last byte erases the block", 4, eraseAtEnd,
 		"end:neighbour", "size read aligned unaligned buffer pieces bounds"},
+	{"refused erase erases the blocks in the range", 4, func(s *simFlash) {
+		s.erase = func(s *simFlash, start, length int64) error {
+			err := goodErase(s, start, length)
+			for b := max(start, 0); err != nil && b < min(start+length, s.Size()/4096); b++ {
+				s.blank(b, 1)
+			}
+			return err
+		}
+	}, "outside:neighbour", "size erase address read aligned unaligned buffer pieces end bounds"},
+	{"refused erase erases at the address modulo 1<<32", 4, func(s *simFlash) {
+		s.erase = func(s *simFlash, start, length int64) error {
+			err := goodErase(s, start, length)
+			if err != nil {
+				s.blank(int64(uint32(start*4096))/4096, length)
+			}
+			return err
+		}
+	}, "outside:neighbour", "size erase address read aligned unaligned buffer pieces end bounds"},
+	{"refused erase erases the last block", 4, func(s *simFlash) {
+		s.erase = func(s *simFlash, start, length int64) error {
+			err := goodErase(s, start, length)
+			if err != nil {
+				s.blank(s.Size()/4096-1, 1)
+			}
+			return err
+		}
+	}, "outside:neighbour", "size erase address read aligned unaligned buffer pieces end bounds"},
+	{"no range check for erasing", 4, func(s *simFlash) {
+		s.erase = func(s *simFlash, start, length int64) error {
+			s.blank(start, length)
+			return nil
+		}
+	}, "outside:no-error", "size erase address read aligned unaligned buffer pieces end bounds"},
 	{"start not padded to a word", 4, func(s *simFlash) { s.write = wordWrite },
 		"unaligned:error unaligned:count buffer:count buffer:buffer pieces:error pieces:count end:error",
-		"size erase address read aligned bounds"},
+		"size erase address read aligned bounds outside"},
 	{"RP2040 before tinygo#7444", 256, func(s *simFlash) { s.write = rp2040Write },
 		"unaligned:data unaligned:neighbour unaligned:count buffer:count buffer:buffer pieces:data pieces:count end:data end:neighbour end:count",
-		"size erase address read aligned bounds"},
+		"size erase address read aligned bounds outside"},
 }
 
 // smallBlockBugs run with erase blocks of 256 bytes.
