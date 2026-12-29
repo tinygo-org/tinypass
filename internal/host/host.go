@@ -29,7 +29,7 @@ type Options struct {
 // Run opens opts.PortName at 115200 baud, runs one session, and exits 0 if no
 // check failed, 1 if any failed, or 2 on open/write/timeout error.
 func Run(opts Options) {
-	port, err := serial.Open(opts.PortName, &serial.Mode{BaudRate: 115200})
+	port, err := Open(opts.PortName, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -40,6 +40,27 @@ func Run(opts Options) {
 	if fails > 0 {
 		os.Exit(1)
 	}
+}
+
+// Open opens a port at 115200 baud. For an ESP32 board it turns DTR and RTS off
+// in one step, because RTS without DTR resets the board.
+func Open(name string, esp32 bool) (serial.Port, error) {
+	mode := &serial.Mode{BaudRate: 115200}
+	if esp32 {
+		mode.InitialStatusBits = &serial.ModemOutputBits{}
+	}
+	return serial.Open(name, mode)
+}
+
+// ResetESP32 works with a USB serial chip and with the USB controller of the
+// ESP32 chips, see ESP32-C3 TRM v1.4, table 30.4-2.
+func ResetESP32(port serial.Port) {
+	port.SetDTR(false)
+	port.SetRTS(false)
+	port.SetRTS(true)
+	// esptool holds RTS for 100 ms, and for 200 ms on some chips with native USB.
+	time.Sleep(200 * time.Millisecond)
+	port.SetRTS(false)
 }
 
 // RunSession drives one DUT test session on an already-open serial port and

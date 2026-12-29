@@ -25,7 +25,7 @@ const (
 
 func main() {
 	portName := flag.String("port", "", "USB serial port of the board (required)")
-	esp32 := flag.Bool("esp32-reset", false, "reset an ESP32 board through DTR and RTS after a crash")
+	esp32 := flag.Bool("esp32-reset", false, "reset an ESP32 board through DTR and RTS after a crash, and keep both off otherwise")
 	wrong := flag.Bool("wrong", false, "let each case expect one wrong value, so that every case must fail")
 	flag.Usage = usage
 	flag.Parse()
@@ -45,7 +45,7 @@ func main() {
 		cmd = checks.CmdWrong
 	}
 	open := func() (serial.Port, error) {
-		return serial.Open(*portName, &serial.Mode{BaudRate: 115200})
+		return host.Open(*portName, *esp32)
 	}
 	ran, failed := runAll(open, names, cmd, *esp32)
 	fmt.Print(summary(names, ran, failed))
@@ -147,7 +147,7 @@ func connect(open func() (serial.Port, error), esp32 bool) (port serial.Port, re
 		}
 		err = errors.New("no READY")
 		if esp32 {
-			resetESP32(port)
+			host.ResetESP32(port)
 			reset = true
 		}
 		port.Close()
@@ -171,17 +171,6 @@ func waitReady(port serial.Port) bool {
 		}
 	}
 	return false
-}
-
-// resetESP32 works with a USB serial chip and with the USB controller of the
-// ESP32 chips, see ESP32-C3 TRM v1.4, table 30.4-2.
-func resetESP32(port serial.Port) {
-	// RTS without DTR resets the chip.
-	port.SetDTR(false)
-	port.SetRTS(false)
-	port.SetRTS(true)
-	time.Sleep(200 * time.Millisecond)
-	port.SetRTS(false)
 }
 
 func usage() {

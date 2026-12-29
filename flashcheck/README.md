@@ -61,7 +61,8 @@ does not come back, the other cases do not run. At the end the program prints
 which cases passed, failed and did not run.
 
 Pass `-esp32-reset` for all ESP32 boards. The host then resets the board through
-DTR and RTS after a crash. Other boards that hang need a manual reset.
+DTR and RTS after a crash, and keeps both off otherwise. Other boards that hang
+need a manual reset.
 
 Pass `-wrong` to check the test itself. Each case then expects one wrong value,
 so every case must fail.
