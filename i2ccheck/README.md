@@ -51,9 +51,9 @@ to a host PC over its USB serial port.
    suite.
 
    Pass `-esp32-reset` for a Feather ESP32 V2 DUT. The host resets the board
-   through RTS and then keeps DTR and RTS deasserted. With both lines asserted
-   the board reset itself during the stretch test. Do not use it with native
-   USB DUTs, since TinyGo USB CDC sends nothing while DTR is low.
+   through DTR and RTS at the start, and keeps both off otherwise. With both on
+   the board reset itself during the stretch test. Do not use it with boards
+   other than ESP32, since TinyGo USB CDC sends nothing while both are off.
 
 ## Output
 

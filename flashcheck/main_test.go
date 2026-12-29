@@ -45,6 +45,10 @@ func TestRunCase(t *testing.T) {
 		{"pass", erasePass, true},
 		{"fail", eraseFail, false},
 		{"skip", "RUN erase\nSKIP erase x\nEND erase 0 0ms\nDONE\n", false},
+		// The board restarted and read a command that was sent twice.
+		{"pass after a restart", "RUN erase\nREADY\nRUN erase\nPASS erase 8 writes\nEND erase 0 9ms\nDONE\n", false},
+		{"pass after a restart without READY", "RUN erase\nRUN erase\nPASS erase 8 writes\nEND erase 0 9ms\nDONE\n", false},
+		{"pass before a second run of the case", erasePass + erasePass, true},
 		{"old program", "UNKNOWN erase\nDONE\n", false},
 		// The case before ran twice, because its command was sent twice.
 		{"pass after a repeated case", sizePass + erasePass, true},
@@ -52,7 +56,7 @@ func TestRunCase(t *testing.T) {
 		{"pass after a repeated case that failed", sizeFail + erasePass, true},
 		{"pass after the end of a repeated case", "END size 0 0ms\nDONE\n" + erasePass, true},
 	} {
-		if got := runCase(textPort{Reader: strings.NewReader(c.output)}, checks.CmdRun, "erase", nil); got != c.want {
+		if got := runCase(textPort{Reader: strings.NewReader(c.output)}, checks.CmdRun, "erase"); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
 		}
 	}

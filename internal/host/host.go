@@ -21,14 +21,15 @@ type Options struct {
 	IsStarted      func(string) bool
 	OnLine         func(serial.Port, string) bool
 	NoReadyResend  bool
-	// OnTimeout runs before a timeout ends the program.
-	OnTimeout func()
+	// OnAbort, if set, runs after a write error, a timeout or a closed port.
+	// RunSession then returns a failure instead of ending the program.
+	OnAbort func()
 }
 
 // Run opens opts.PortName at 115200 baud, runs one session, and exits 0 if no
 // check failed, 1 if any failed, or 2 on open/write/timeout error.
 func Run(opts Options) {
-	port, err := serial.Open(opts.PortName, &serial.Mode{BaudRate: 115200})
+	port, err := Open(opts.PortName, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -41,13 +42,35 @@ func Run(opts Options) {
 	}
 }
 
-// RunSession drives one DUT test session on an already-open serial port and
-// returns the count of FAIL lines. It exits 2 on write error, port close, or timeout.
+// Open opens a port at 115200 baud. For an ESP32 board it turns DTR and RTS off
+// in one step, because RTS without DTR resets the board.
+func Open(name string, esp32 bool) (serial.Port, error) {
+	mode := &serial.Mode{BaudRate: 115200}
+	if esp32 {
+		mode.InitialStatusBits = &serial.ModemOutputBits{}
+	}
+	return serial.Open(name, mode)
+}
+
+// ResetESP32 works with a USB serial chip and with the USB controller of the
+// ESP32 chips, see ESP32-C3 TRM v1.4, table 30.4-2.
+func ResetESP32(port serial.Port) {
+	port.SetDTR(false)
+	port.SetRTS(false)
+	port.SetRTS(true)
+	// esptool holds RTS for 100 ms, and for 200 ms on some chips with native USB.
+	time.Sleep(200 * time.Millisecond)
+	port.SetRTS(false)
+}
+
+// RunSession drives one DUT test session on an open serial port and returns the
+// count of FAIL lines. Without opts.OnAbort it exits 2 on write error, port close
+// or timeout. Close the port after it, a goroutine reads from it until then.
 func RunSession(port serial.Port, opts Options) int {
 	port.ResetInputBuffer()
 	if _, err := port.Write(opts.Cmd); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return abort(opts, 0)
 	}
 
 	ignore := opts.IgnorePrefixes
@@ -56,10 +79,16 @@ func RunSession(port serial.Port, opts Options) int {
 	}
 
 	lines := make(chan string)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		sc := bufio.NewScanner(port)
 		for sc.Scan() {
-			lines <- strings.TrimSpace(sc.Text())
+			select {
+			case lines <- strings.TrimSpace(sc.Text()):
+			case <-done:
+				return
+			}
 		}
 		close(lines)
 	}()
@@ -75,7 +104,7 @@ func RunSession(port serial.Port, opts Options) int {
 		case l, ok := <-lines:
 			if !ok {
 				fmt.Println("port closed")
-				os.Exit(2)
+				return abort(opts, fails)
 			}
 			quiet.Reset(10 * time.Second)
 			if opts.OnLine != nil && opts.OnLine(port, l) {
@@ -120,12 +149,18 @@ func RunSession(port serial.Port, opts Options) int {
 			quiet.Reset(10 * time.Second)
 		case <-deadline:
 			fmt.Println("TIMEOUT")
-			if opts.OnTimeout != nil {
-				opts.OnTimeout()
-			}
-			os.Exit(2)
+			return abort(opts, fails)
 		}
 	}
+}
+
+// abort ends a session that the DUT did not finish.
+func abort(opts Options, fails int) int {
+	if opts.OnAbort == nil {
+		os.Exit(2)
+	}
+	opts.OnAbort()
+	return fails + 1
 }
 
 func hasAnyPrefix(s string, prefixes []string) bool {

@@ -13,24 +13,26 @@ import (
 	"time"
 
 	"github.com/tinygo-org/tinypass/internal/host"
-	"go.bug.st/serial"
 )
 
 func main() {
 	portName := flag.String("port", "", "USB serial port of the device under test")
 	timeout := flag.Duration("timeout", 2*time.Minute, "give up after this long")
 	resetTest := flag.Bool("reset", false, "run the CPUReset bus recovery test after the main suite")
-	flag.BoolVar(&esp32Lines, "esp32-reset", false, "reset an ESP32 DUT through its auto-reset circuit, then keep DTR and RTS deasserted")
+	flag.BoolVar(&esp32Lines, "esp32-reset", false, "reset an ESP32 DUT through DTR and RTS at the start, and keep both off otherwise")
 	flag.Parse()
 	if *portName == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
 
-	port, err := openPort(*portName, true)
+	port, err := host.Open(*portName, esp32Lines)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+	if esp32Lines {
+		host.ResetESP32(port)
 	}
 	fails := host.RunSession(port, host.Options{
 		Cmd:       []byte{'g'},
@@ -61,7 +63,7 @@ func main() {
 }
 
 func triggerReset(portName string) error {
-	port, err := openPort(portName, false)
+	port, err := host.Open(portName, esp32Lines)
 	if err != nil {
 		return err
 	}
@@ -105,7 +107,7 @@ func triggerReset(portName string) error {
 func waitPortAndRun(portName string, cmd byte, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		port, err := openPort(portName, false)
+		port, err := host.Open(portName, esp32Lines)
 		if err != nil {
 			time.Sleep(250 * time.Millisecond)
 			continue
@@ -125,26 +127,6 @@ func waitPortAndRun(portName string, cmd byte, timeout time.Duration) error {
 }
 
 var esp32Lines bool
-
-// openPort opens the DUT port. With -esp32-reset, DTR and RTS stay deasserted
-// because an ESP32 Feather V2 reset itself during the stretch test with both asserted.
-func openPort(name string, reset bool) (serial.Port, error) {
-	port, err := serial.Open(name, &serial.Mode{BaudRate: 115200})
-	if err != nil || !esp32Lines {
-		return port, err
-	}
-	if reset {
-		// Asserting RTS pulls EN low, as in esptool hard_reset (esp_pylib/serial_reset.py).
-		port.SetDTR(false)
-		port.SetRTS(true)
-		time.Sleep(100 * time.Millisecond)
-		port.SetRTS(false)
-		return port, nil
-	}
-	port.SetRTS(false)
-	port.SetDTR(false)
-	return port, nil
-}
 
 // isDUTLine reports whether l came from the DUT firmware and not the ESP32
 // ROM boot log printed after a reset.
