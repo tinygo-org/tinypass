@@ -63,9 +63,9 @@ func ResetESP32(port serial.Port) {
 	port.SetRTS(false)
 }
 
-// RunSession drives one DUT test session on an already-open serial port and
-// returns the count of FAIL lines. Without opts.OnAbort it exits 2 on write
-// error, port close, or timeout.
+// RunSession drives one DUT test session on an open serial port and returns the
+// count of FAIL lines. Without opts.OnAbort it exits 2 on write error, port close
+// or timeout. Close the port after it, a goroutine reads from it until then.
 func RunSession(port serial.Port, opts Options) int {
 	port.ResetInputBuffer()
 	if _, err := port.Write(opts.Cmd); err != nil {
@@ -79,10 +79,16 @@ func RunSession(port serial.Port, opts Options) int {
 	}
 
 	lines := make(chan string)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		sc := bufio.NewScanner(port)
 		for sc.Scan() {
-			lines <- strings.TrimSpace(sc.Text())
+			select {
+			case lines <- strings.TrimSpace(sc.Text()):
+			case <-done:
+				return
+			}
 		}
 		close(lines)
 	}()
