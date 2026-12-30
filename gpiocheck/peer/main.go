@@ -10,6 +10,8 @@
 //	'S' mask8 level8                          set output level, reply 'S'
 //	'G' mask8 count16 hi16 lo16 txEvery16     drive pulses, reply 'G'
 //	'L' timeoutMs16                           measure latency, reply 6 bytes
+//	'A'                                       arm the falling edge latch, reply 'A'
+//	'Q'                                       read the latch and level, reply 3 bytes
 package main
 
 import (
@@ -196,11 +198,32 @@ func measureLatency(timeoutMs uint16) {
 	peer.WriteByte(matched)
 }
 
+// armFall clears the INT0 flag. The flag latches a falling edge on D2 with the
+// interrupt disabled, ATmega328P datasheet section 13.2.
+func armFall() {
+	avr.EIFR.Set(avr.EIFR_INTF0)
+	peer.WriteByte('A')
+}
+
+func readFall() {
+	var fell, high uint8
+	if avr.EIFR.HasBits(avr.EIFR_INTF0) {
+		fell = 1
+	}
+	if avr.PIND.HasBits(respMask) {
+		high = 1
+	}
+	peer.WriteByte('Q')
+	peer.WriteByte(fell)
+	peer.WriteByte(high)
+}
+
 func main() {
 	// D7 and D6 as outputs driven low, D2 as input.
 	avr.PORTD.ClearBits(out1Mask | out2Mask)
 	avr.DDRD.SetBits(out1Mask | out2Mask)
 	avr.DDRD.ClearBits(respMask)
+	avr.EICRA.Set(avr.EICRA_ISC01)
 	peer.Configure()
 
 	for {
@@ -249,6 +272,10 @@ func main() {
 				break
 			}
 			measureLatency(tout)
+		case 'A':
+			armFall()
+		case 'Q':
+			readFall()
 		}
 	}
 }

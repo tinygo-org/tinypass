@@ -71,6 +71,61 @@ func measureLatency(timeoutMs uint16) (uint32, bool) {
 	return dut.GetU32(buf[1:5]), buf[5] != 0
 }
 
+// armFall makes the peer latch a falling edge on the response pin.
+func armFall() bool {
+	dut.DrainLink()
+	dut.Cmd('A')
+	dut.Send()
+	b, ok := dut.ReadLinkByte(200 * time.Millisecond)
+	return ok && b == 'A'
+}
+
+// readFall reports whether the response pin fell since armFall, and its level.
+func readFall() (fell, high, ok bool) {
+	dut.DrainLink()
+	dut.Cmd('Q')
+	dut.Send()
+	var buf [3]byte
+	if !dut.ReadLinkBytes(buf[:], 200*time.Millisecond) || buf[0] != 'Q' {
+		return false, false, false
+	}
+	return buf[1] != 0, buf[2] != 0, true
+}
+
+// checkFalls runs setup and then act, and counts the trials in which the
+// response pin fell during act.
+func checkFalls(name string, want uint32, setup, act func()) bool {
+	const trials = 100
+	var falls, low uint32
+	for i := 0; i < trials; i++ {
+		setup()
+		time.Sleep(100 * time.Microsecond)
+		if !armFall() {
+			dut.Fail(name, "peer arm timeout")
+			return false
+		}
+		act()
+		fell, high, ok := readFall()
+		if !ok {
+			dut.Fail(name, "peer read timeout")
+			return false
+		}
+		if fell {
+			falls++
+		}
+		if !high {
+			low++
+		}
+	}
+	detail := "falls=" + dut.Utoa(falls) + "/" + dut.Utoa(trials) + "(exp " + dut.Utoa(want) + ") endLow=" + dut.Utoa(low)
+	if falls != want || low != 0 {
+		dut.Fail(name, detail)
+		return false
+	}
+	dut.Pass(name, detail)
+	return true
+}
+
 func runSuite() {
 	println("# board=" + boardName)
 
@@ -730,5 +785,39 @@ func runSuite() {
 		} else {
 			dut.Fail("selfdisable", detail)
 		}
+	})
+
+	// Check 14: Configure does not pull a high pin low.
+	dut.RunGroup("glitch", func() {
+		output := machine.PinConfig{Mode: machine.PinOutput}
+		driveHigh := func() {
+			respPin.Configure(output)
+			respPin.High()
+		}
+		defer func() {
+			respPin.Configure(output)
+			respPin.Low()
+		}()
+
+		// The peer must see a real pulse, or the other results mean nothing.
+		if !checkFalls("glitch-pulse", 100, driveHigh, func() {
+			// The AVR peer needs more than one 62.5 ns clock to latch an edge.
+			for i := 0; i < 16; i++ {
+				respPin.Low()
+			}
+			respPin.High()
+		}) {
+			return
+		}
+		checkFalls("glitch-output", 0, driveHigh, func() {
+			respPin.Configure(output)
+		})
+		if !hasPadHold {
+			dut.Skip("glitch-hold", "chip has no pad isolation")
+			return
+		}
+		checkFalls("glitch-hold", 0, func() { holdHigh(respPin) }, func() {
+			respPin.Configure(machine.PinConfig{Mode: machine.PinInputPullup})
+		})
 	})
 }
