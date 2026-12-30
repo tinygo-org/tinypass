@@ -572,6 +572,9 @@ func main() {
 			}
 		}
 		r := collect(l, c.name, c.drivers, *noInput)
+		if p, ok := l.port.(interface{ ResetOutputBuffer() error }); ok {
+			p.ResetOutputBuffer()
+		}
 		l.port.Close()
 		if *emulate {
 			if reason := emulatorFailure(r.raw); reason != "" {

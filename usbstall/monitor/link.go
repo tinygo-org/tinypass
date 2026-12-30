@@ -1,4 +1,4 @@
-//go:build tinygo && !arduino_uno_r4_wifi && !arduino_nano_r4
+//go:build tinygo && !arduino_uno_r4_wifi && !arduino_nano_r4 && !pico
 
 package main
 

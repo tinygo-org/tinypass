@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"math/rand"
 	"regexp"
 	"strconv"
@@ -71,6 +72,34 @@ func driveEcho(l *link, t *testResult) {
 
 const burstRecovery = "RECOVERY-OK-0123"
 
+func writeAll(p conn, b []byte) error {
+	for len(b) > 0 {
+		n, err := p.Write(b)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
+		b = b[n:]
+	}
+	return nil
+}
+
+func hasLine(buf []byte, prefix string) bool {
+	p := []byte(prefix)
+	for {
+		i := bytes.Index(buf, p)
+		if i < 0 {
+			return false
+		}
+		if i == 0 || buf[i-1] == '\n' {
+			return bytes.IndexByte(buf[i:], '\n') >= 0
+		}
+		buf = buf[i+1:]
+	}
+}
+
 // driveBurst sends more than the RX buffer holds while the device is not
 // reading, then sends a short message after the device has read the buffer.
 func driveBurst(l *link, t *testResult) {
@@ -78,9 +107,42 @@ func driveBurst(l *link, t *testResult) {
 	for i := range pat {
 		pat[i] = byte(i % 251)
 	}
-	l.port.Write(pat)
-	time.Sleep(2500 * time.Millisecond)
-	l.port.Write([]byte(burstRecovery))
+	written := make(chan error, 1)
+	go func() {
+		written <- writeAll(l.port, pat)
+	}()
+
+	var writeDone bool
+	var writeErr error
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if !writeDone {
+			select {
+			case writeErr = <-written:
+				writeDone = true
+			default:
+			}
+		}
+		l.fill()
+		if writeDone && hasLine(l.buf, "@@VAL data ") {
+			break
+		}
+		if hasLine(l.buf, "@@RESULT burst ") {
+			break
+		}
+	}
+	if !writeDone {
+		if p, ok := l.port.(interface{ ResetOutputBuffer() error }); ok {
+			p.ResetOutputBuffer()
+		}
+		t.hostFail = "host write timed out while waiting for device to drain burst"
+		return
+	}
+	if writeErr != nil {
+		t.hostFail = fmt.Sprintf("host write failed: %v", writeErr)
+		return
+	}
+	writeAll(l.port, []byte(burstRecovery))
 }
 
 // driveConc sends 512 bytes while the device prints from goroutines.
@@ -134,6 +196,9 @@ func checkEcho(t *testResult) (string, string) {
 }
 
 func checkBurst(t *testResult) (string, string) {
+	if t.hostFail != "" {
+		return t.hostFail, ""
+	}
 	nstr, _ := t.val("buf")
 	n, err := strconv.Atoi(nstr)
 	if err != nil {

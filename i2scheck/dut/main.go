@@ -122,6 +122,10 @@ func readCaptureReply(tag byte, timeout time.Duration) captureReply {
 	return r
 }
 
+// ESP32 start() sends 3 buffers of 128 words of silence first, 384 frames at 16 bits.
+// See TinyGo src/machine/machine_esp32xx_i2s.go, i2sDescCount and i2sBufferWords.
+const captureFrames = 640
+
 func startPeerCapture(maxFrames uint16, dataBits, std uint8, timeoutMs uint16) bool {
 	dut.DrainLink()
 	dut.Cmd('C').U16(maxFrames).Byte(dataBits).Byte(std).U16(timeoutMs)
@@ -357,7 +361,7 @@ func testData() {
 	for i := range buf {
 		buf[i] = wantL | (wantR << 16)
 	}
-	if !startPeerCapture(256, 16, stdPhilips, 800) {
+	if !startPeerCapture(captureFrames, 16, stdPhilips, 800) {
 		dut.Fail("data-left", "peer arm failed")
 		return
 	}
@@ -392,7 +396,7 @@ func testMono() {
 		for i := range buf {
 			buf[i] = want
 		}
-		if !startPeerCapture(256, 16, stdPhilips, 800) {
+		if !startPeerCapture(captureFrames, 16, stdPhilips, 800) {
 			dut.Fail("mono-16bit", "peer arm failed")
 		} else {
 			n, err := i2sBus.WriteMono(buf[:])
@@ -419,7 +423,7 @@ func testMono() {
 	for i := range buf32 {
 		buf32[i] = want32
 	}
-	if !startPeerCapture(256, 32, stdPhilips, 800) {
+	if !startPeerCapture(captureFrames, 32, stdPhilips, 800) {
 		dut.Fail("mono-32bit", "peer arm failed")
 		return
 	}
@@ -451,7 +455,7 @@ func testChannelOrder() {
 		for i := range buf {
 			buf[i] = w
 		}
-		if !startPeerCapture(256, 16, stdPhilips, 800) {
+		if !startPeerCapture(captureFrames, 16, stdPhilips, 800) {
 			dut.Fail("order-stable", "peer arm failed")
 			return
 		}
@@ -674,7 +678,7 @@ func testExtClock() {
 	txCfg := defaultTXConfig(rateHz)
 	txCfg.ClockSource = machine.I2SClockSourceExternal
 	if !configure("extclock-tx", txCfg) {
-	} else if !startPeerExtClock(rateHz, 256, 1000) {
+	} else if !startPeerExtClock(rateHz, captureFrames, 1000) {
 		dut.Fail("extclock-tx", "peer arm failed")
 	} else {
 		var buf [64]uint32
@@ -753,7 +757,7 @@ func testStandard() {
 		if !configure(tc.name, cfg) {
 			continue
 		}
-		if !startPeerCapture(256, 16, tc.wire, 800) {
+		if !startPeerCapture(captureFrames, 16, tc.wire, 800) {
 			dut.Fail(tc.name, "peer arm failed")
 			continue
 		}
@@ -792,7 +796,7 @@ func testFormat() {
 		if !configure(tc.name, cfg) {
 			continue
 		}
-		if !startPeerCapture(256, tc.bits, stdPhilips, 800) {
+		if !startPeerCapture(captureFrames, tc.bits, stdPhilips, 800) {
 			dut.Fail(tc.name, "peer arm failed")
 			continue
 		}
@@ -965,24 +969,41 @@ func testDuplex() {
 	}
 	done := make(chan struct{})
 	go func() {
-		for k := 0; k < 4; k++ {
+		for k := 0; k < 10; k++ {
 			_, _ = i2sBus.WriteStereo(tx[:])
 		}
 		close(done)
 	}()
 
 	var rx [64]uint32
-	n, err := i2sBus.ReadStereo(rx[:])
+	var best int
+	var first uint32
+	var readErr error
+	var readN int
+	for k := 0; k < 10; k++ {
+		readN, readErr = i2sBus.ReadStereo(rx[:])
+		if readErr != nil || readN != len(rx) {
+			break
+		}
+		if m := checkStereoSequence(rx[:], baseL, baseR); m > best {
+			best = m
+		}
+		if first == 0 {
+			first = rx[0]
+		}
+		if best >= 16 {
+			break
+		}
+	}
 	<-done
-	if err != nil || n != len(rx) {
-		dut.Fail("duplex-loopback", "n="+dut.Utoa(uint32(n))+" err="+dut.ErrText(err))
+	if readErr != nil || readN != len(rx) {
+		dut.Fail("duplex-loopback", "n="+dut.Utoa(uint32(readN))+" err="+dut.ErrText(readErr))
 		return
 	}
-	matched := checkStereoSequence(rx[:], baseL, baseR)
-	if matched >= 16 {
-		dut.Pass("duplex-loopback", "matched="+dut.Utoa(uint32(matched))+"/"+dut.Utoa(uint32(len(rx))))
+	if best >= 16 {
+		dut.Pass("duplex-loopback", "matched="+dut.Utoa(uint32(best))+"/"+dut.Utoa(uint32(len(rx))))
 	} else {
-		dut.Fail("duplex-loopback", "matched="+dut.Utoa(uint32(matched))+" first="+dut.Hex32(rx[0]))
+		dut.Fail("duplex-loopback", "matched="+dut.Utoa(uint32(best))+" first="+dut.Hex32(first))
 	}
 }
 

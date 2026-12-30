@@ -1,4 +1,4 @@
-//go:build tinygo && !adafruit_esp32_feather_v2
+//go:build tinygo && !adafruit_esp32_feather_v2 && !xiao_esp32c3
 
 package main
 

@@ -42,16 +42,26 @@ func echo(t *dev.T) {
 	t.Val("echoed", strconv.Itoa(n))
 }
 
+const burstLen = 4096
+
 // burst does not read while the host sends more than the RX buffer holds.
 func burst(t *dev.T) {
 	time.Sleep(1500 * time.Millisecond)
 	var got []byte
-	for dev.Serial.Buffered() > 0 {
-		b, _ := dev.Serial.ReadByte()
-		got = append(got, b)
+	last := time.Now()
+	for len(got) < burstLen && time.Since(last) < 200*time.Millisecond {
+		if dev.Serial.Buffered() == 0 {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		for dev.Serial.Buffered() > 0 && len(got) < burstLen {
+			b, _ := dev.Serial.ReadByte()
+			got = append(got, b)
+		}
+		last = time.Now()
 	}
 	t.Val("buf", strconv.Itoa(len(got)))
-	t.Val("data", dev.Hex(got))
+	t.ValHex("data", got)
 
 	// The port must keep receiving after the overrun.
 	t.Val("rec", dev.Hex(dev.ReadN(16, 5*time.Second)))
