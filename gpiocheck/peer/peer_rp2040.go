@@ -151,6 +151,25 @@ func measureLatency(timeoutMs uint16) {
 	peer.WriteByte(matched)
 }
 
+// armFall clears the falling edge latch of GP6, RP2040 datasheet section 2.19.3.
+func armFall() {
+	rp.IO_BANK0.INTR0.Set(rp.IO_BANK0_INTR0_GPIO6_EDGE_LOW)
+	peer.WriteByte('A')
+}
+
+func readFall() {
+	var fell, high uint8
+	if rp.IO_BANK0.INTR0.HasBits(rp.IO_BANK0_INTR0_GPIO6_EDGE_LOW) {
+		fell = 1
+	}
+	if rp.SIO.GPIO_IN.Get()&respBit != 0 {
+		high = 1
+	}
+	peer.WriteByte('Q')
+	peer.WriteByte(fell)
+	peer.WriteByte(high)
+}
+
 func main() {
 	machine.GP3.Configure(machine.PinConfig{Mode: machine.PinOutput})
 	machine.GP4.Configure(machine.PinConfig{Mode: machine.PinOutput})
@@ -205,6 +224,10 @@ func main() {
 				break
 			}
 			measureLatency(tout)
+		case 'A':
+			armFall()
+		case 'Q':
+			readFall()
 		}
 	}
 }

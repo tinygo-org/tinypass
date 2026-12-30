@@ -19,7 +19,7 @@ together. The device under test (DUT) runs `dut/` and a peer (ATmega328P Uno R3
 
    3.3 V DUTs for the Pico peer:
 
-   | Signal | Pico DUT | Feather ESP32 V2 DUT | XIAO SAMD21 DUT | Pico peer |
+   | Signal | Pico or Pico 2 DUT | Feather ESP32 V2 DUT | XIAO SAMD21 DUT | Pico peer |
    | --- | --- | --- | --- | --- |
    | Control UART | `GP0` TX, `GP1` RX | `TX`, `RX` (`UART2`) | `D6` TX, `D7` RX | `GP1` RX, `GP0` TX |
    | Edge input 1 | `GP3` | `A0` | `D0` | `GP3` |
@@ -74,6 +74,8 @@ Commands arrive as frames, see
 | `S` mask8 level8 | Drive selected outputs (`bit0`=out1, `bit1`=out2) to `level`. Reply `S`. |
 | `G` mask8 count16 high16 low16 txEvery16 | Drive `count` high/low pulses of `high` and `low` ticks on selected outputs. If `txEvery > 0`, send `'x'` on UART every `txEvery` pulses. Reply `G`. |
 | `L` timeoutMs16 | Drive out1 rising edge and time 16 MHz ticks until response input goes high. Reply `'L'`, `ticks32`, `ok8`. |
+| `A` | Clear the falling edge latch of the response input. Reply `A`. |
+| `Q` | Reply `'Q'`, `fell8`, `high8`. `fell8` is 1 if the response input fell since `A`. |
 
 ## What the tests verify
 
@@ -92,6 +94,10 @@ Commands arrive as frames, see
 | `uartreconf` | Reconfiguring the control UART leaves both pin interrupts linked. |
 | `rate` | Shrinks the gap between 1 us pulses until edges are lost and reports the shortest period timed on the DUT. Passes at 50 us or less. The AVR peer cannot go below about 5.7 us. |
 | `selfdisable` | A callback that calls `SetInterrupt(0, nil)` on its own pin fires once, and the pin can be armed again. |
+| `glitch` | `Configure` does not pull a high pin low. `glitch-pulse` checks that the peer sees a short low pulse. `glitch-output` configures a high output as an output again. `glitch-hold` configures a pad that the RP2350 holds high with its ISO bit, as after a deep sleep. The AVR peer can miss a pulse shorter than 62.5 ns. |
+
+On the RP2040 and the RP2350, `glitch-output` needs tinygo-org/tinygo#7677.
+`glitch-hold` needs tinygo-org/tinygo#7665.
 
 ## Tested boards
 
