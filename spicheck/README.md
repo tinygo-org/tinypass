@@ -23,6 +23,13 @@ serial port.
    | Control UART | `TX`, `RX` (`UART2`) | `GP1` RX, `GP0` TX |
    | SPI (`SPI2`) | `SCK`, `MO` SDO, `MI` SDI, `33` CS | `GP18` SCK, `GP19` MOSI, `GP16` MISO, `GP17` CS |
 
+   Pico or Pico 2 DUT for the Pico peer:
+
+   | Signal | Pico / Pico 2 | Pico peer |
+   | --- | --- | --- |
+   | Control UART | `GP0` TX, `GP1` RX (`UART0`) | `GP1` RX, `GP0` TX |
+   | SPI (`SPI0`) | `GP18` SCK, `GP19` SDO, `GP16` SDI, `GP17` CS | `GP18` SCK, `GP19` MOSI, `GP16` MISO, `GP17` CS |
+
    Check that both boards use the same logic level or add a level shifter.
 3. Flash each board. Disconnect `D0`/`D1` while flashing an Uno R3 or Nano R3
    peer because its USB bridge shares those pins.
@@ -79,7 +86,7 @@ Commands arrive as frames, see
 | `txapi` | `Transfer`, write-only `Tx(w, nil)`, read-only `Tx(nil, r)`, and `CS` framing. |
 | `setbaud` | `SetBaudRate` on an enabled bus followed by `GetBaudRate` and a transfer. |
 | `rates` | Steps up from 250 kHz to 2 MHz and reports the highest rate the 16 MHz AVR peer keeps up with. |
-| `sckfreq` | Measures the SCK frequency at 100 kHz and the 11.7 kHz minimum with Timer1. |
+| `sckfreq` | Measures the SCK frequency at 100 kHz, 50 kHz and the 11.7 kHz minimum. It must match `GetBaudRate` within 5% and be no more than 3% above the request. A driver may reject 50 kHz or 11.7 kHz as below its minimum, and the check is then skipped. |
 
 ## Failure modes
 
@@ -91,3 +98,4 @@ Commands arrive as frames, see
 | `cs-frame` fails | `CS` pin (`D10`) not wired to peer `SS` (`D10`). |
 | `setbaud-*` fails or hangs | Baud registers written while SPI is enabled or without waiting for idle. |
 | `sck-*` fails | Bitrate divider formula or clock frequency assumption is wrong. |
+| `sck-*` fails with `faster than requested` | The driver picked a divider that is too small. |

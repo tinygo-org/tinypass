@@ -300,13 +300,17 @@ func runSuite() {
 
 	dut.RunGroup("sckfreq", func() {
 		_, hasGetBaud := any(spiBus).(spiBaudSetter)
+		// mayReject marks rates below the minimum of some drivers, which
+		// may return an error instead of running faster.
 		tests := []struct {
-			name    string
-			req     uint32
-			needGet bool
+			name      string
+			req       uint32
+			needGet   bool
+			mayReject bool
 		}{
-			{"sck-100khz", 100_000, false},
-			{"sck-min", 11_719, true},
+			{"sck-100khz", 100_000, false, false},
+			{"sck-50khz", 50_000, false, true},
+			{"sck-min", 11_719, true, true},
 		}
 		for _, tc := range tests {
 			if tc.needGet && !hasGetBaud {
@@ -314,7 +318,11 @@ func runSuite() {
 				continue
 			}
 			if err := spiBus.Configure(spiPins(machine.SPIConfig{Frequency: tc.req, Mode: 0})); err != nil {
-				dut.Fail(tc.name, err.Error())
+				if tc.mayReject {
+					println("# " + tc.name + " skipped (" + err.Error() + ")")
+				} else {
+					dut.Fail(tc.name, err.Error())
+				}
 				continue
 			}
 			actual := spiActualBaud(tc.req)
@@ -352,10 +360,13 @@ func runSuite() {
 			measuredHz := uint32(uint64(edges-1) * peerClockHz / uint64(ticks))
 			lo := actual * 95 / 100
 			hi := actual * 105 / 100
-			detail := "measured=" + dut.Utoa(measuredHz) + "Hz expected=" + dut.Utoa(actual) + "Hz edges=" + dut.Utoa(edges)
-			if measuredHz >= lo && measuredHz <= hi {
+			detail := "measured=" + dut.Utoa(measuredHz) + "Hz expected=" + dut.Utoa(actual) + "Hz requested=" + dut.Utoa(tc.req) + "Hz edges=" + dut.Utoa(edges)
+			switch {
+			case measuredHz > tc.req*103/100:
+				dut.Fail(tc.name, "faster than requested "+detail)
+			case measuredHz >= lo && measuredHz <= hi:
 				dut.Pass(tc.name, detail)
-			} else {
+			default:
 				dut.Fail(tc.name, detail)
 			}
 		}
